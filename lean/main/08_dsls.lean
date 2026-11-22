@@ -1,7 +1,7 @@
 /-
-## 通过繁饰嵌入 DSL
+## 通过详译嵌入 DSL
 
-在本章中，我们将学习如何通过繁饰（elaboration）来构建一个领域特定语言（DSL）。我们不会全面探索 `MetaM` 的全部功能，而是简单地演示如何访问这个底层机制。
+在本章中，我们将学习如何通过详译（elaboration）来构建一个领域特定语言（DSL）。我们不会全面探索 `MetaM` 的全部功能，而是简单地演示如何访问这个底层机制。
 
 更具体地说，我们将使 Lean 理解 [IMP](http://concrete-semantics.org/concrete-semantics.pdf) 的语法。IMP 是一个简单的命令式语言，通常用于教学操作和指称语义。
 
@@ -51,9 +51,9 @@ inductive IMPProgram
   | While  : IMPExpr → IMPProgram → IMPProgram
 
 /-
-### 繁饰字面量
+### 详译字面量
 
-现在我们已经定义了数据类型，接下来我们将 `Syntax` 转换为 `Expr` 类型的项。我们从定义字面量的语法和繁饰函数开始。
+现在我们已经定义了数据类型，接下来我们将 `Syntax` 转换为 `Expr` 类型的项。我们从定义字面量的语法和详译函数开始。
 -/
 
 declare_syntax_cat imp_lit
@@ -76,9 +76,9 @@ elab "test_elabIMPLit " l:imp_lit : term => elabIMPLit l
 #reduce test_elabIMPLit false -- IMPLit.bool true
 
 /-
-### 繁饰表达式
+### 详译表达式
 
-为了繁饰表达式，我们还需要繁饰一元和二元运算符：
+为了详译表达式，我们还需要详译一元和二元运算符：
 
 请注意，这些实际上可以是纯函数（`Syntax → Expr`），但我们选择在 `MetaM` 中处理，因为这样可以更方便地抛出匹配完成的错误。
 -/
@@ -114,7 +114,7 @@ syntax imp_expr imp_binop imp_expr : imp_expr
 syntax "(" imp_expr ")" : imp_expr
 
 /-
-最后，我们定义递归繁饰表达式的函数：注意，表达式可以是递归的。这意味着我们的 `elabIMPExpr` 函数需要是递归的！我们需要使用 `partial`，因为 Lean 不能仅凭 `Syntax` 的消耗来证明终止性。
+最后，我们定义递归详译表达式的函数：注意，表达式可以是递归的。这意味着我们的 `elabIMPExpr` 函数需要是递归的！我们需要使用 `partial`，因为 Lean 不能仅凭 `Syntax` 的消耗来证明终止性。
 -/
 
 partial def elabIMPExpr : Syntax → MetaM Expr
@@ -147,9 +147,9 @@ elab "test_elabIMPExpr " e:imp_expr : term => elabIMPExpr e
 -- IMPExpr.bin IMPBinOp.add (IMPExpr.lit (IMPLit.nat 1)) (IMPExpr.lit (IMPLit.bool true))
 
 /-
-### 繁饰程序
+### 详译程序
 
-现在我们有了繁饰 IMP 程序所需的一切！
+现在我们有了详译 IMP 程序所需的一切！
 -/
 
 declare_syntax_cat           imp_program
@@ -183,7 +183,7 @@ partial def elabIMPProgram : Syntax → MetaM Expr
   | _ => throwUnsupportedSyntax
 
 /-
-然后我们就可以测试完整的繁饰流程了。遵循以下语法：
+然后我们就可以测试完整的详译流程了。遵循以下语法：
 -/
 
 elab ">>" p:imp_program "<<" : term => elabIMPProgram p

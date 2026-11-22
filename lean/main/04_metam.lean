@@ -5,7 +5,7 @@ Lean 4 元编程 API 围绕着一系列单子（Monad）组织起来。主要有
 
 - `CoreM` 允许访问 **环境**，即程序当前点已声明或导入的事物集。
 - `MetaM` 允许访问 **元变量语境**，即当前声明的元变量集及其赋值（如果有）。
-- `TermElabM` 允许访问在繁饰过程中使用的各种信息。
+- `TermElabM` 允许访问在详译过程中使用的各种信息。
 - `TacticM` 允许访问当前目标列表。
 
 这些单子相互扩展，因此 `MetaM` 操作也可以访问环境，而 `TermElabM` 计算可以使用元变量。还有其他单子不能很好地适应这个层次结构，例如`CommandElabM` 扩展了 `MetaM`，但与 `TermElabM` 没有扩展或被扩展的关系。
@@ -421,7 +421,7 @@ set_option pp.explicit true in
 e = f x₁ ... xₙ   (n ≥ 0)
 ```
 
-并且 `f` 在当前透明度下不能被进一步归约。为了方便检查表达式的 WHNF，我们定义了一个函数 `whnf'`，使用了一些将在繁饰章节中讨论的函数。
+并且 `f` 在当前透明度下不能被进一步归约。为了方便检查表达式的 WHNF，我们定义了一个函数 `whnf'`，使用了一些将在详译章节中讨论的函数。
 -/
 
 open Lean.Elab.Term in
@@ -708,7 +708,7 @@ def somePropExpr : MetaM Expr := do
     mkLambdaFVars #[f] feqn
 
 /-!
-下一行将 `someProp` 注册为我们刚刚构造的表达式的名称，使我们可以更轻松地操作它。其背后的机制将在繁饰章节中讨论。
+下一行将 `someProp` 注册为我们刚刚构造的表达式的名称，使我们可以更轻松地操作它。其背后的机制将在详译章节中讨论。
 -/
 
 elab "someProp" : term => somePropExpr
@@ -773,7 +773,7 @@ def myApply (goal : MVarId) (e : Expr) : MetaM (List MVarId) := do
       throwTacticEx `myApply goal m!"{e} 无法应用于目标，目标类型为 {target}"
 
 /-!
-真正的 `apply` 进行了一些额外的前处理和后处理，但核心逻辑就是我们在这里展示的内容。要测试我们的策略，我们需要一点繁饰的相关内容，等到繁饰章节中讨论。
+真正的 `apply` 进行了一些额外的前处理和后处理，但核心逻辑就是我们在这里展示的内容。要测试我们的策略，我们需要一点详译的相关内容，等到详译章节中讨论。
 -/
 
 elab "myApply" e:term : tactic => do
@@ -844,7 +844,7 @@ catch e =>
 
 另一个与 `MonadBacktrack` 相关的问题是，`restoreState` 并不会回溯*整个*状态。缓存、跟踪消息和全局名称生成器等内容不会被回溯，因此对这些状态部分的更改不会被 `restoreState` 重置。这通常是我们想要的：如果通过 `observing?` 执行的策略产生了一些跟踪消息，我们希望即使该策略失败也能看到这些消息。有关哪些内容会被回溯、哪些不会，请参阅 `Lean.Meta.SavedState.restore` 和 `Lean.Core.restore`。
 
-在下一章中，我们将进入繁饰主题，你在本章中已经多次见到它的几个方面。我们首先讨论 Lean 的语法系统，它允许你向 Lean 的解析器添加自定义语法结构。
+在下一章中，我们将进入详译主题，你在本章中已经多次见到它的几个方面。我们首先讨论 Lean 的语法系统，它允许你向 Lean 的解析器添加自定义语法结构。
 
 ## 习题
 

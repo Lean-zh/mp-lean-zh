@@ -8,8 +8,8 @@
 - [MetaM](./main/04_metam.md)
 - [语法](./main/05_syntax.md)
 - [宏](./main/06_macros.md)
-- [繁饰](./main/07_elaboration.md)
-- [通过繁饰嵌入DSL](./main/08_dsls.md)
+- [详译](./main/07_elaboration.md)
+- [通过详译嵌入DSL](./main/08_dsls.md)
 - [证明策略](./main/09_tactics.md)
 - [Lean4速查表](./main/10_cheat-sheet.md)
 
@@ -27,6 +27,6 @@
 - [`MetaM`](./solutions/04_metam.md)
 - [语法](./solutions/05_syntax.md)
 <!-- - [Macros]() -->
-- [繁饰](./solutions/07_elaboration.md)
+- [详译](./solutions/07_elaboration.md)
 <!-- - [DSLs]() -->
 - [证明策略](./solutions/09_tactics.md)

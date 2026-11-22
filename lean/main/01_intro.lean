@@ -18,8 +18,8 @@
 
 * 「表达式」=>「MetaM」
 * 「语法」=>「宏」
-* 「语法」+「MetaM」=>「繁饰」=>「DSL」
-* 「宏」+「繁饰」=>「证明策略」
+* 「语法」+「MetaM」=>「详译」=>「DSL」
+* 「宏」+「详译」=>「证明策略」
 
 证明策略一章之后是包括关键概念和功能概述的备忘录。那之后，是一些章节的额外内容，展示了 Lean 4 元编程的其他应用。大多数章节的末尾都有习题，书的最后是习题答案。
 
@@ -109,11 +109,11 @@ but is expected to have type
 
 此时，代码应该在单子 `CommandElabM` 中运行。然后我们使用 `liftTermElabM` 来访问单子 `TermElabM`，这使我们能够使用 `elabType` 和 `elabTermEnsuringType` 从语法节点 `typeStx` 和 `termStx` 构建表达式。
 
-首先，我们繁饰预期的类型 `tp : Expr`，然后使用它来繁饰项表达式。该项应具有类型 `tp`，否则将引发错误。然后我们丢弃生成的项表达式，因为它对我们来说并不重要 - 我们调用 `elabTermEnsuringType` 作为健全性检查。
+首先，我们详译预期的类型 `tp : Expr`，然后使用它来详译项表达式。该项应具有类型 `tp`，否则将引发错误。然后我们丢弃生成的项表达式，因为它对我们来说并不重要 - 我们调用 `elabTermEnsuringType` 作为健全性检查。
 
-我们还添加了 `synthesizeSyntheticMVarsNoPostponing`，它强制 Lean 立即繁饰元变量。如果没有该行，`#assertType [] : ?_` 将导致 `success`。
+我们还添加了 `synthesizeSyntheticMVarsNoPostponing`，它强制 Lean 立即详译元变量。如果没有该行，`#assertType [] : ?_` 将导致 `success`。
 
-如果到现在为止没有抛出任何错误，则繁饰成功，我们可以使用 `logInfo` 输出 success 。相反，如果捕获到某些错误，则我们使用 `throwError` 并显示相应的消息。
+如果到现在为止没有抛出任何错误，则详译成功，我们可以使用 `logInfo` 输出 success 。相反，如果捕获到某些错误，则我们使用 `throwError` 并显示相应的消息。
 
 ### 构建它的DSL和语法
 
@@ -196,7 +196,7 @@ example : 0 + a = a := by
   rw [Nat.zero_add]; rfl -- 证明 `add_comm`
 
 /-!
-我们首先将主要目标存储在 `mvarId` 中，并将其用作 `withMVarContext` 的参数，以确保我们的繁饰能够适用于依赖于语境中其他变量的类型。
+我们首先将主要目标存储在 `mvarId` 中，并将其用作 `withMVarContext` 的参数，以确保我们的详译能够适用于依赖于语境中其他变量的类型。
 
 这次我们使用 `mkFreshExprMVar` 为 `t` 的证明创建一个元变量表达式，我们可以使用 `intro1P` 和 `assert` 将其引入语境。
 

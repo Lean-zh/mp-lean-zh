@@ -13,7 +13,7 @@ TacticM = ReaderT Context $ StateRefT State TermElabM
 
 与 Lean 4 基础架构的许多其他部分一样，策略也可以通过轻量级宏扩展来声明。
 
-例如下面的 `custom_sorry_macro` 示例，该示例繁饰为 `sorry`。我们将其写为宏扩展，将语法片段 `custom_sorry_macro` 扩展为语法片段 `sorry`：
+例如下面的 `custom_sorry_macro` 示例，该示例详译为 `sorry`。我们将其写为宏扩展，将语法片段 `custom_sorry_macro` 扩展为语法片段 `sorry`：
 -/
 
 import Lean.Elab.Tactic
@@ -125,7 +125,7 @@ example : 1 = 2 := by
   sorry
 
 /-
-这定义了一个 Lean 的语法扩展，我们将这个语法片段命名为 `custom_sorry_0`，属于 `tactic` 语法类别。这告诉繁饰器，在繁饰 `tactic` 时，`custom_sorry_0` 语法片段必须按照我们在 `=>` 右侧编写的内容进行繁饰（也就是策略的实际实现）。
+这定义了一个 Lean 的语法扩展，我们将这个语法片段命名为 `custom_sorry_0`，属于 `tactic` 语法类别。这告诉详译器，在详译 `tactic` 时，`custom_sorry_0` 语法片段必须按照我们在 `=>` 右侧编写的内容进行详译（也就是策略的实际实现）。
 
 接下来，我们编写一个 `TacticM Unit` 类型的项，用 `sorryAx α` 填充目标，它可以生成一个类型为 `α` 的人工项。为此，我们首先使用 `Lean.Elab.Tactic.getMainGoal : Tactic MVarId` 获取目标，它返回一个表示为元变量的主目标。回顾类型即命题的原理，我们的目标类型必须是命题 `1 = 2`。我们通过打印 `goal` 的类型来验证这一点。
 
@@ -306,7 +306,7 @@ example (H1 : 1 = 1) : 2 = 2 := by
   rfl
 
 /-
-现在我们能够找到匹配的表达式，需要使用匹配来证成定理。我们通过 `Lean.Elab.Tactic.closeMainGoal` 来完成这一操作。如果没有找到匹配的表达式，我们会使用 `Lean.Meta.throwTacticEx` 抛出一个错误，允许我们针对给定的目标报告错误。在抛出此错误时，我们使用 `m!"..."` 来格式化错误信息，这会生成一个 `MessageData`。与生成 `Format` 的 `f!"..."` 相比，`MessageData` 提供了更友好的错误信息，这是因为 `MessageData` 还会运行**反繁饰**，使其能够将像 `(Eq.{1} Nat (OfNat.ofNat.{0} Nat 2 (instOfNatNat 2)) (OfNat.ofNat.{0} Nat 2 (instOfNatNat 2)))` 这样的原始 Lean 项转换为易读的字符串，例如 `(2 = 2)`。完整的代码示例如下：
+现在我们能够找到匹配的表达式，需要使用匹配来证成定理。我们通过 `Lean.Elab.Tactic.closeMainGoal` 来完成这一操作。如果没有找到匹配的表达式，我们会使用 `Lean.Meta.throwTacticEx` 抛出一个错误，允许我们针对给定的目标报告错误。在抛出此错误时，我们使用 `m!"..."` 来格式化错误信息，这会生成一个 `MessageData`。与生成 `Format` 的 `f!"..."` 相比，`MessageData` 提供了更友好的错误信息，这是因为 `MessageData` 还会运行**反详译**，使其能够将像 `(Eq.{1} Nat (OfNat.ofNat.{0} Nat 2 (instOfNatNat 2)) (OfNat.ofNat.{0} Nat 2 (instOfNatNat 2)))` 这样的原始 Lean 项转换为易读的字符串，例如 `(2 = 2)`。完整的代码示例如下：
 -/
 
 elab "custom_assump_2" : tactic =>
@@ -339,7 +339,7 @@ example (H1 : 1 = 1) (H2 : 2 = 2) : 2 = 2 := by
 
 到目前为止，我们只对语境执行了类似读取的操作。但如果我们想要更改语境呢？在本节中，我们将看到如何更改目标的顺序以及如何向其添加内容（新的假设）。
 
-然后，在繁饰我们的项之后，我们需要使用辅助函数 `Lean.Elab.Tactic.liftMetaTactic`，它允许我们在 `MetaM` 中运行计算，同时为我们提供目标 `MVarId` 以便操作。计算结束时，`liftMetaTactic` 期望我们返回一个 `List MVarId`，即目标列表的最终结果。
+然后，在详译我们的项之后，我们需要使用辅助函数 `Lean.Elab.Tactic.liftMetaTactic`，它允许我们在 `MetaM` 中运行计算，同时为我们提供目标 `MVarId` 以便操作。计算结束时，`liftMetaTactic` 期望我们返回一个 `List MVarId`，即目标列表的最终结果。
 
 `custom_let` 和 `custom_have` 的唯一实质性区别是前者使用了 `Lean.MVarId.define`，而后者使用了 `Lean.MVarId.assert`：
 -/

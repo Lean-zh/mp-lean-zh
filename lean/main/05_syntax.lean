@@ -95,7 +95,7 @@ Lean 会优先选择这种符号，如果先解析为上面定义的 `a ~ b`，�
 /-
 ### 自由形式的语法声明
 通过上面的 `infix` 和 `notation` 命令，你已经可以声明相当丰富的普通数学语法了。然而，Lean 也允许你引入任意复杂的语法。这是通过两个主要命令 `syntax` 和 `declare_syntax_cat` 实现的。`syntax` 命令允许你为已经存在的「语法类别」添加一个新的语法规则。最常见的语法类别有：
-- `term`，这个类别将在繁饰章节中详细讨论，目前你可以将其理解为「任何可求值的东西」
+- `term`，这个类别将在详译章节中详细讨论，目前你可以将其理解为「任何可求值的东西」
 - `command`，这是用于顶级命令的类别，如 `#check`、`def` 等。
 - TODO: ...
 
@@ -110,12 +110,12 @@ syntax "MyTerm" : term
 
 #check_failure MyTerm
 -- elaboration function for 'termMyTerm' has not been implemented  MyTerm
--- 尚未实现 'termMyTerm' 的繁饰函数
+-- 尚未实现 'termMyTerm' 的详译函数
 
 /- 注意：`#check_failure` 命令允许以不报错的方式标记类型错误的表达式。 -/
 
 /-
-繁饰函数，即将这种语法转换为 `Expr` 类型，是繁饰章节的主题。
+详译函数，即将这种语法转换为 `Expr` 类型，是详译章节的主题。
 
 `notation` 和 `infix` 命令是一种方便的工具，将语法声明与宏定义捆绑在一起（关于宏的更多内容，请参见宏章节），其中 `=>` 左侧的内容声明了语法。
 之前提到的关于优先级的所有原则同样适用于 `syntax`。
@@ -130,7 +130,7 @@ scoped syntax "⊥" : term -- ⊥ 表示 false
 scoped syntax "⊤" : term -- ⊤ 表示 true
 scoped syntax:40 term " OR " term : term
 scoped syntax:50 term " AND " term : term
-#check_failure ⊥ OR (⊤ AND ⊥) -- 繁饰函数尚未实现，但解析通过
+#check_failure ⊥ OR (⊤ AND ⊥) -- 详译函数尚未实现，但解析通过
 
 end Playground2
 
@@ -154,7 +154,7 @@ syntax:50 boolean_expr " AND " boolean_expr : boolean_expr
 -/
 
 syntax "[Bool|" boolean_expr "]" : term
-#check_failure [Bool| ⊥ AND ⊤] -- 繁饰函数尚未实现，但解析通过
+#check_failure [Bool| ⊥ AND ⊤] -- 详译函数尚未实现，但解析通过
 
 /-
 ### 语法组合器
@@ -210,21 +210,21 @@ syntax binNumber := binDigit,+
 
 ```lean
 syntax "bin(" binNumber ")" : term
-#check bin(Z, O, Z, Z, O) -- 繁饰函数尚未实现，但解析通过
+#check bin(Z, O, Z, Z, O) -- 详译函数尚未实现，但解析通过
 #check bin() -- 解析失败，因为 `binNumber` 是「一个或多个」：期望 'O' 或 'Z'
 ```
 -/
 
 syntax binNumber' := binDigit,* -- 注意 *
 syntax "emptyBin(" binNumber' ")" : term
-#check_failure emptyBin() -- 繁饰函数尚未实现，但解析通过
+#check_failure emptyBin() -- 详译函数尚未实现，但解析通过
 
 /-
 注意，我们并不限于每个解析器只能使用一个语法组合器，我们也可以一次性编写所有内容：
 -/
 
 syntax "binCompact(" ("Z" <|> "O"),+ ")" : term --使用括号来组合
-#check_failure binCompact(Z, O, Z, Z, O) -- 繁饰函数尚未实现，但解析通过
+#check_failure binCompact(Z, O, Z, Z, O) -- 详译函数尚未实现，但解析通过
 
 /-
 **可选项**
@@ -234,8 +234,8 @@ syntax "binCompact(" ("Z" <|> "O"),+ ")" : term --使用括号来组合
 
 -- (...)? 表示括号中的部分是可有可无的
 syntax "binDoc(" (str ";")? binNumber ")" : term
-#check_failure binDoc(Z, O, Z, Z, O) -- 繁饰函数尚未实现，但解析通过
-#check_failure binDoc("mycomment"; Z, O, Z, Z, O) -- 繁饰函数尚未实现，但解析通过
+#check_failure binDoc(Z, O, Z, Z, O) -- 详译函数尚未实现，但解析通过
+#check_failure binDoc("mycomment"; Z, O, Z, Z, O) -- 详译函数尚未实现，但解析通过
 
 /-!
 ## 操作语法
@@ -451,7 +451,7 @@ example : 2 ∈ { (y : Nat) | y ≤ 3 ∧ 1 ≤ y } := by simp[Membership.mem, S
 
     ```lean
     syntax (name := colors) ...
-    -- 繁饰函数将语法注入语义
+    -- 详译函数将语法注入语义
     @[command_elab colors] def elabColors : CommandElab := λ stx => Lean.logInfo "success!"
     ```
 
@@ -467,7 +467,7 @@ example : 2 ∈ { (y : Nat) | y ≤ 3 ∧ 1 ≤ y } := by simp[Membership.mem, S
 
     ```lean
     syntax (name := help) ...
-    -- 繁饰函数将语法注入语义
+    -- 详译函数将语法注入语义
     @[command_elab help] def elabHelp : CommandElab := λ stx => Lean.logInfo "success!"
     ```
 
@@ -482,7 +482,7 @@ example : 2 ∈ { (y : Nat) | y ≤ 3 ∧ 1 ≤ y } := by simp[Membership.mem, S
     import Batteries.Classes.SetNotation
     import Batteries.Util.ExtendedBinder
     syntax (name := bigsumin) ...
-    -- 繁饰函数将语法注入语义
+    -- 详译函数将语法注入语义
     @[term_elab bigsumin] def elabSum : TermElab := λ stx tp => return mkNatLit 666
     ```
 
