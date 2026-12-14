@@ -84,7 +84,23 @@ elab "test_elabIMPLit " l:imp_lit : term => elabIMPLit l
 请注意，这些实际上可以是纯函数（`Syntax → Expr`），但我们选择在 `MetaM` 中处理，因为这样可以更方便地抛出匹配完成的错误。
 -/
 
-syntax "(" imp_expr ")" : imp_expr
+declare_syntax_cat imp_unop
+syntax "not"     : imp_unop
+
+def elabIMPUnOp : Syntax → MetaM Expr
+  | `(imp_unop| not) => return .const ``IMPUnOp.not []
+  | _ => throwUnsupportedSyntax
+
+declare_syntax_cat imp_binop
+syntax "+"       : imp_binop
+syntax "and"     : imp_binop
+syntax "<"       : imp_binop
+
+def elabIMPBinOp : Syntax → MetaM Expr
+  | `(imp_binop| +)   => return .const ``IMPBinOp.add []
+  | `(imp_binop| and) => return .const ``IMPBinOp.and []
+  | `(imp_binop| <)   => return .const ``IMPBinOp.less []
+  | _ => throwUnsupportedSyntax
 
 /-现在我们定义表达式的语法：-/
 

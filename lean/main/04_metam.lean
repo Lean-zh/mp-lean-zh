@@ -13,6 +13,14 @@ Lean 4 元编程 API 围绕着一系列单子（Monad）组织起来。主要有
 本章演示了 `MetaM` 单子中的许多有用操作。`MetaM` 特别重要，因为它允许我们为每个表达式赋予意义：环境（来自 `CoreM`）为 `Nat.zero` 或 `List.map` 等常量赋予意义，而元变量的语境为元变量和局部假设赋予意义。
 
 
+
+-/
+
+import Lean
+
+open Lean Lean.Expr Lean.Meta
+
+/-!
 ## 元变量
 
 ### 概述
@@ -383,7 +391,19 @@ Lean.Meta.TransparencyMode.implicit : TransparencyMode
 - `default`：展开除带有 `@[irreducible]` 的常量以外的所有常量。
 - `all`：展开所有常量，包括带有 `@[irreducible]` 的常量。
 
-通常使用 `default`。可以用 `Lean.Meta.withTransparency` 临时指定透明度，也可以使用 `Lean.Meta.withReducible` 等简写。下面用 `Lean.Meta.ppExpr` 打印表达式，先从只展开 `reducibleDef` 的 `reducible` 模式开始：
+通常使用 `default`。可以用 `Lean.Meta.withTransparency` 临时指定透明度，也可以使用 `Lean.Meta.withReducible` 等简写。下面用 `Lean.Meta.ppExpr` 打印表达式：
+-/
+
+def traceConstWithTransparency (md : TransparencyMode) (c : Name) :
+    MetaM Format := do
+  ppExpr (← withTransparency md $ reduce (.const c []))
+
+@[irreducible] def irreducibleDef : Nat := 1
+def defaultDef : Nat := irreducibleDef + 1
+abbrev reducibleDef : Nat := defaultDef + 1
+
+/-!
+先从只展开 `reducibleDef` 的 `reducible` 模式开始：
 -/
 
 /-- info: defaultDef + 1 -/
@@ -620,6 +640,16 @@ isDefEq : Expr → Expr → MetaM Bool
 ### 应用
 
 当我们编写常规的 Lean 代码时，Lean 会帮助我们推断许多隐式参数和宇宙级别。如果不这样做，我们的代码将显得相当冗长：
+-/
+
+def appendAppend (xs ys : List α) := (xs.append ys).append xs
+
+set_option pp.all true in
+set_option pp.explicit true in
+
+/--
+info: def appendAppend.{u_1} : {α : Type u_1} → (xs ys : List.{u_1} α) → List.{u_1} α :=
+fun {α : Type u_1} (xs ys : List.{u_1} α) => @List.append.{u_1} α (@List.append.{u_1} α xs ys) xs
 -/
 #guard_msgs in --#
 #print appendAppend

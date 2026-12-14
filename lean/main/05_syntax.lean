@@ -107,6 +107,10 @@ info: elaboration function for `termMyTerm` has not been implemented
 让我们来看看它的实际效果：
 -/
 
+/-
+现在我们可以用 `MyTerm` 替代诸如 `1 + 1` 这样的表达式，它在语法上是有效的，但这并不意味着代码可以编译成功，这只是表示 Lean 解析器可以理解它：
+-/
+
 namespace Playground2
 
 -- The scoped modifier makes sure the syntax declarations remain in this `namespace`
@@ -119,17 +123,13 @@ scoped syntax:50 term " AND " term : term
 
 end Playground2
 
-/-
-现在我们可以用 `MyTerm` 替代诸如 `1 + 1` 这样的表达式，它在语法上是有效的，但这并不意味着代码可以编译成功，这只是表示 Lean 解析器可以理解它：
--/
+/- 注意：`#check_failure` 命令允许以不报错的方式标记类型错误的表达式。 -/
 
 declare_syntax_cat boolean_expr
 syntax "⊥" : boolean_expr -- ⊥ for false
 syntax "⊤" : boolean_expr -- ⊤ for true
 syntax:40 boolean_expr " OR " boolean_expr : boolean_expr
 syntax:50 boolean_expr " AND " boolean_expr : boolean_expr
-
-/- 注意：`#check_failure` 命令允许以不报错的方式标记类型错误的表达式。 -/
 
 /-
 详译函数，即将这种语法转换为 `Expr` 类型，是详译章节的主题。
