@@ -15,11 +15,19 @@
 import Lean
 open Lean
 
-#check 1 + 1 -- 1 + 1 : Nat
+/-- info: 1 + 1 : Nat -/
+#guard_msgs in --#
+#check 1 + 1
 
-set_option pp.explicit true -- 在美观打印中不使用通常的语法
+-- No custom syntax in pretty printing
+set_option pp.explicit true
 
-#check 1 + 1 -- @HAdd.hAdd Nat Nat Nat (@instHAdd Nat instAddNat) 1 1 : Nat
+/--
+info: @HAdd.hAdd Nat Nat Nat (@instHAdd Nat instAddNat) (@OfNat.ofNat Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))
+  (@OfNat.ofNat Nat (nat_lit 1) (instOfNatNat (nat_lit 1))) : Nat
+-/
+#guard_msgs in --#
+#check 1 + 1
 
 set_option pp.explicit false
 
@@ -28,11 +36,21 @@ set_option pp.explicit false
 -/
 
 set_option pp.explicit true in
-#check 1 + 1 -- @HAdd.hAdd Nat Nat Nat (@instHAdd Nat instAddNat) 1 1 : Nat
+/--
+info: @HAdd.hAdd Nat Nat Nat (@instHAdd Nat instAddNat) (@OfNat.ofNat Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))
+  (@OfNat.ofNat Nat (nat_lit 1) (instOfNatNat (nat_lit 1))) : Nat
+-/
+#guard_msgs in --#
+#check 1 + 1
 
-#check 1 + 1 -- 1 + 1 : Nat
+/-- info: 1 + 1 : Nat -/
+#guard_msgs in --#
+#check 1 + 1
 
-#check set_option trace.Meta.synthInstance true in 1 + 1 -- 显示类型类合成 `OfNat` 和 `HAdd` 的途径
+#check
+  -- the trace of the type class synthesis for `OfNat` and `HAdd`
+  set_option trace.Meta.synthInstance true in
+  1 + 1
 
 /-!
 如果你想知道目前有哪些选项可用，你可以直接码出 `set_option` 空一格然后编辑器会自动弹出代码建议。在调试某些元程序时，最有用的一类选项是 `trace.`。
@@ -47,15 +65,18 @@ set_option pp.explicit true in
 一旦我们有了 `Options` 对象，我们就可以通过 `Option.get` 查询相关信息。
 为了演示这一点，让我们编写一个命令来打印 `pp.explicit` 的值。
 -/
-
 elab "#getPPExplicit" : command => do
   let opts ← getOptions
   logInfo s!"pp.explicit : {pp.explicit.get opts}"
 
-#getPPExplicit -- pp.explicit : false
+/-- info: pp.explicit : false -/
+#guard_msgs in --#
+#getPPExplicit
 
 set_option pp.explicit true in
-#getPPExplicit -- pp.explicit : true
+/-- info: pp.explicit : true -/
+#guard_msgs in --#
+#getPPExplicit
 
 /-!
 注意到，获取 `pp.explicit` 的实际实现 `Lean.getPPExplicit` 使用了 `pp.all` 是否被设置作为默认值。
@@ -66,7 +87,6 @@ set_option pp.explicit true in
 
 register_option book.myGreeting : String := {
   defValue := "Hello World"
-  group := "pp"
   descr := "just a friendly greeting"
 }
 

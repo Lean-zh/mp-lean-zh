@@ -115,10 +115,12 @@ syntax (name := zzz) "blue" : command
   match stx with
   | _ => `(blue)
 
-@[command_elab zzz] def blueElab : CommandElab := λ stx =>
+@[command_elab zzz] def blueElab : CommandElab := λ _stx =>
   Lean.logInfo "finally, blue!"
 
-red -- 蓝色下划线输出：finally, blue!
+/-- info: finally, blue! -/
+#guard_msgs in --#
+red
 
 /-
 流程如下：
@@ -165,10 +167,10 @@ elab "traces" : tactic => do
   Lean.logInfo m!"logInfo: {array}"
   dbg_trace f!"dbg_trace: {array}"
 
-example : True := by -- `example` 的蓝色下划线输出：dbg_trace: [[0, 1, 2], [0, 1, 2]]
-
-  traces -- 现在 `traces` 的蓝色下划线输出：logInfo: [[0, 1, 2], [0, 1, 2]]
-
+example : True := by -- `example` is underlined in blue, outputting:
+                     -- dbg_trace: [[0, 1, 2], [0, 1, 2]]
+  traces -- now `traces` is underlined in blue, outputting
+         -- logInfo: [[0, 1, 2], [0, 1, 2]]
   trivial
 
 /-

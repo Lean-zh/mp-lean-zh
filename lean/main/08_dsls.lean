@@ -21,6 +21,7 @@ open Lean Elab Meta
 inductive IMPLit
   | nat  : Nat  → IMPLit
   | bool : Bool → IMPLit
+deriving DecidableEq
 
 /- 这是我们唯一的一个一元运算符： -/
 inductive IMPUnOp
@@ -62,8 +63,8 @@ syntax "true"    : imp_lit
 syntax "false"   : imp_lit
 
 def elabIMPLit : Syntax → MetaM Expr
-  -- `mkAppM` 由给定函数 `Name` 和参数，创建一个 `Expr.app`，
-  -- `mkNatLit` 由一个 `Nat` 创建一个 `Expr`
+  -- `mkAppM` creates an `Expr.app`, given the function `Name` and the args
+  -- `mkNatLit` creates an `Expr` from a `Nat`
   | `(imp_lit| $n:num) => mkAppM ``IMPLit.nat  #[mkNatLit n.getNat]
   | `(imp_lit| true  ) => mkAppM ``IMPLit.bool #[.const ``Bool.true []]
   | `(imp_lit| false ) => mkAppM ``IMPLit.bool #[.const ``Bool.false []]
@@ -71,9 +72,9 @@ def elabIMPLit : Syntax → MetaM Expr
 
 elab "test_elabIMPLit " l:imp_lit : term => elabIMPLit l
 
-#reduce test_elabIMPLit 4     -- IMPLit.nat 4
-#reduce test_elabIMPLit true  -- IMPLit.bool true
-#reduce test_elabIMPLit false -- IMPLit.bool true
+#guard test_elabIMPLit 4 = IMPLit.nat 4
+#guard test_elabIMPLit true = IMPLit.bool Bool.true
+#guard test_elabIMPLit false = IMPLit.bool Bool.false
 
 /-
 ### 详译表达式
@@ -83,23 +84,7 @@ elab "test_elabIMPLit " l:imp_lit : term => elabIMPLit l
 请注意，这些实际上可以是纯函数（`Syntax → Expr`），但我们选择在 `MetaM` 中处理，因为这样可以更方便地抛出匹配完成的错误。
 -/
 
-declare_syntax_cat imp_unop
-syntax "not"     : imp_unop
-
-def elabIMPUnOp : Syntax → MetaM Expr
-  | `(imp_unop| not) => return .const ``IMPUnOp.not []
-  | _ => throwUnsupportedSyntax
-
-declare_syntax_cat imp_binop
-syntax "+"       : imp_binop
-syntax "and"     : imp_binop
-syntax "<"       : imp_binop
-
-def elabIMPBinOp : Syntax → MetaM Expr
-  | `(imp_binop| +)   => return .const ``IMPBinOp.add []
-  | `(imp_binop| and) => return .const ``IMPBinOp.and []
-  | `(imp_binop| <)   => return .const ``IMPBinOp.less []
-  | _ => throwUnsupportedSyntax
+syntax "(" imp_expr ")" : imp_expr
 
 /-现在我们定义表达式的语法：-/
 
@@ -121,15 +106,15 @@ partial def elabIMPExpr : Syntax → MetaM Expr
   | `(imp_expr| $l:imp_lit) => do
     let l ← elabIMPLit l
     mkAppM ``IMPExpr.lit #[l]
-  -- `mkStrLit` 由一个 `String` 创建一个 `Expr`
+  -- `mkStrLit` creates an `Expr` from a `String`
   | `(imp_expr| $i:ident) => mkAppM ``IMPExpr.var #[mkStrLit i.getId.toString]
   | `(imp_expr| $b:imp_unop $e:imp_expr) => do
     let b ← elabIMPUnOp b
-    let e ← elabIMPExpr e -- 递归!
+    let e ← elabIMPExpr e -- recurse!
     mkAppM ``IMPExpr.un #[b, e]
   | `(imp_expr| $l:imp_expr $b:imp_binop $r:imp_expr) => do
-    let l ← elabIMPExpr l -- 递归!
-    let r ← elabIMPExpr r -- 递归!
+    let l ← elabIMPExpr l -- recurse!
+    let r ← elabIMPExpr r -- recurse!
     let b ← elabIMPBinOp b
     mkAppM ``IMPExpr.bin #[b, l, r]
   | `(imp_expr| ($e:imp_expr)) => elabIMPExpr e
@@ -137,14 +122,17 @@ partial def elabIMPExpr : Syntax → MetaM Expr
 
 elab "test_elabIMPExpr " e:imp_expr : term => elabIMPExpr e
 
+/-- info: IMPExpr.var "a" -/
+#guard_msgs in --#
 #reduce test_elabIMPExpr a
--- IMPExpr.var "a"
 
+/-- info: IMPExpr.bin IMPBinOp.add (IMPExpr.var "a") (IMPExpr.lit (IMPLit.nat 5)) -/
+#guard_msgs in --#
 #reduce test_elabIMPExpr a + 5
--- IMPExpr.bin IMPBinOp.add (IMPExpr.var "a") (IMPExpr.lit (IMPLit.nat 5))
 
+/-- info: IMPExpr.bin IMPBinOp.add (IMPExpr.lit (IMPLit.nat 1)) (IMPExpr.lit (IMPLit.bool «true»)) -/
+#guard_msgs in --#
 #reduce test_elabIMPExpr 1 + true
--- IMPExpr.bin IMPBinOp.add (IMPExpr.lit (IMPLit.nat 1)) (IMPExpr.lit (IMPLit.bool true))
 
 /-
 ### 详译程序
@@ -188,6 +176,20 @@ partial def elabIMPProgram : Syntax → MetaM Expr
 
 elab ">>" p:imp_program "<<" : term => elabIMPProgram p
 
+set_option pp.fieldNotation false in
+
+/--
+info: IMPProgram.Seq (IMPProgram.Assign "a" (IMPExpr.lit (IMPLit.nat 5)))
+  (IMPProgram.Seq
+    (IMPProgram.If
+      (IMPExpr.un IMPUnOp.not
+        (IMPExpr.bin IMPBinOp.and (IMPExpr.var "a")
+          (IMPExpr.bin IMPBinOp.less (IMPExpr.lit (IMPLit.nat 3)) (IMPExpr.lit (IMPLit.nat 4)))))
+      (IMPProgram.Assign "c" (IMPExpr.lit (IMPLit.nat 5)))
+      (IMPProgram.Assign "a" (IMPExpr.bin IMPBinOp.add (IMPExpr.var "a") (IMPExpr.lit (IMPLit.nat 1)))))
+    (IMPProgram.Assign "b" (IMPExpr.lit (IMPLit.nat 10))))
+-/
+#guard_msgs in --#
 #reduce >>
 a := 5;;
 if not a and 3 < 4 then
@@ -197,12 +199,3 @@ else
 fi;;
 b := 10
 <<
--- IMPProgram.Seq (IMPProgram.Assign "a" (IMPExpr.lit (IMPLit.nat 5)))
---   (IMPProgram.Seq
---     (IMPProgram.If
---       (IMPExpr.un IMPUnOp.not
---         (IMPExpr.bin IMPBinOp.and (IMPExpr.var "a")
---           (IMPExpr.bin IMPBinOp.less (IMPExpr.lit (IMPLit.nat 3)) (IMPExpr.lit (IMPLit.nat 4)))))
---       (IMPProgram.Assign "c" (IMPExpr.lit (IMPLit.nat 5)))
---       (IMPProgram.Assign "a" (IMPExpr.bin IMPBinOp.add (IMPExpr.var "a") (IMPExpr.lit (IMPLit.nat 1)))))
---     (IMPProgram.Assign "b" (IMPExpr.lit (IMPLit.nat 10))))

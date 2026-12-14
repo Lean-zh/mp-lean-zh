@@ -29,14 +29,19 @@ import Lean
 
 open Lean PrettyPrinter Delaborator SubExpr
 
-def foo : Nat → Nat := fun x => 42
+def foo : Nat → Nat := fun _x => 42
 
 @[delab app.foo]
 def delabFoo : Delab := do
   `(1)
 
-#check (foo) -- 1 : Nat → Nat
-#check foo 13 -- 1 : Nat, 整个应用同样被这样打印出来了
+/-- info: 1 : Nat → Nat -/
+#guard_msgs in --#
+#check (foo)
+
+/-- info: 1 : Nat -/
+#guard_msgs in --#
+#check foo 13 -- full applications are also pretty printed this way
 
 /-!
 这显然不是一个好的反详译器，因为重新详译此 `Syntax` 不会产生相同的 `Expr`。像许多其他元编程属性一样，我们也可以重载反详译器：
@@ -46,7 +51,9 @@ def delabFoo : Delab := do
 def delabfoo2 : Delab := do
   `(2)
 
-#check (foo) -- 2 : Nat → Nat
+/-- info: 2 : Nat → Nat -/
+#guard_msgs in --#
+#check (foo)
 
 /-!
 确定使用哪个反详译器的机制也是相同的。反详译器按照注册的相反顺序依次尝试，直到其中一个没有抛出错误，表明它「不对这个 `Expr` 负责」。在反详译器的情况下，这是通过使用 `failure` 来完成的：
@@ -57,7 +64,9 @@ def delabfoo3 : Delab := do
   failure
   `(3)
 
-#check (foo) -- 2 : Nat → Nat, 还是 2 因为 3 失败了
+/-- info: 2 : Nat → Nat -/
+#guard_msgs in --#
+#check (foo) -- still 2 since 3 failed
 
 /-!
 为了为 `foo` 编写一个合适的反详译器，我们将不得不使用一些稍微高级一点的机制：
@@ -66,13 +75,18 @@ def delabfoo3 : Delab := do
 @[delab app.foo]
 def delabfooFinal : Delab := do
   let e ← getExpr
-  guard $ e.isAppOfArity' `foo 1 -- 只能像这样反详译整个应用
+  guard $ e.isAppOfArity' `foo 1 -- only delab full applications this way
   let fn := mkIdent `fooSpecial
   let arg ← withAppArg delab
   `($fn $arg)
 
-#check foo 42 -- fooSpecial 42 : Nat
-#check (foo) -- 2 : Nat → Nat, 还是 2 因为 3 失败了
+/-- info: fooSpecial 42 : Nat -/
+#guard_msgs in --#
+#check foo 42
+
+/-- info: 2 : Nat → Nat -/
+#guard_msgs in --#
+#check (foo) -- still 2 since 3 failed
 
 /-!
 你能扩展 `delabFooFinal` 来处理非完整应用的情况吗？
@@ -90,16 +104,57 @@ def myid {α : Type} (x : α) := x
 
 @[app_unexpander myid]
 def unexpMyId : Unexpander
-  -- 禁用语法卫生，这样我们实际上可以返回 `id`，而不涉及宏范围等。
+  -- hygiene disabled so we can actually return `id` without macro scopes etc.
   | `($_myid $arg) => set_option hygiene false in `(id $arg)
   | `($_myid) => pure $ mkIdent `id
 
-#check myid 12 -- id 12 : Nat
-#check (myid) -- id : ?m.3870 → ?m.3870
+/-- info: id 12 : Nat -/
+#guard_msgs in --#
+#check myid 12
+
+set_option pp.mvars false in
+/-- info: id : ?_ → ?_ -/
+#guard_msgs in --#
+#check (myid)
 
 /-!
 关于一些反扩展器的不错示例，你可以查看 [NotationExtra](https://github.com/leanprover/lean4/blob/master/src/Init/NotationExtra.lean)
 
+### 处理嵌套括号
+
+反详译器先于添加括号的步骤运行，所以反扩展器收到的语法树中还没有为打印而添加的括号。如果模式要求匹配这些括号，匹配就会失败。例如，下面的反扩展器无法消去 `removeId` 和 `id`：
+-/
+
+def removeId {α} (x : α) := x
+
+@[app_unexpander removeId]
+def unexpRemoveId : Unexpander
+  | `($_removeId (id $arg)) => pure arg
+  | _ => throw ()
+
+/-- info: removeId (id 42) : Nat -/
+#guard_msgs in --#
+#check removeId (id 42)
+
+/-!
+可以用嵌套的 `match` 解决这个问题。先匹配外层应用，取出参数，再单独匹配参数中的 `id` 应用。这样就不需要在模式中写出内层括号了。
+-/
+
+def removeId' {α} (x : α) := x
+
+@[app_unexpander removeId']
+def unexpRemoveId' : Unexpander
+  | `($_removeId' $arg) =>
+    match arg with
+      | `(id $arg) => pure arg
+      | _ => throw ()
+  | _ => throw ()
+
+/-- info: 42 : Nat -/
+#guard_msgs in --#
+#check removeId' (id 42)
+
+/-!
 ### 项目示例
 像往常一样，我们将在本章末进行一个迷你项目。这次我们将为一个迷你编程语言构建自己的反扩展器。请注意，许多定义语法的方法已经内置了生成所需的漂亮打印代码，例如 `infix` 和 `notation`（但不包括 `macro_rules`）。因此，对于简单的语法，你不需要自己手动编写这些代码。
 -/
@@ -126,8 +181,11 @@ instance : Coe NumLit (TSyntax `lang) where
 instance : Coe Ident (TSyntax `lang) where
   coe s := ⟨s.raw⟩
 
--- LangExpr.letE "foo" (LangExpr.numConst 12)
---   (LangExpr.letE "bar" (LangExpr.ident "foo") (LangExpr.ident "foo")) : LangExpr
+/--
+info: LangExpr.letE "foo" (LangExpr.numConst 12)
+  (LangExpr.letE "bar" (LangExpr.ident "foo") (LangExpr.ident "foo")) : LangExpr
+-/
+#guard_msgs in --#
 #check [Lang|
   let foo := 12 in
   let bar := foo in
@@ -159,12 +217,14 @@ def unexpandLet : Unexpander
     `([Lang| let $name := $v in $b])
   | _ => throw ()
 
--- [Lang| let foo := 12 in foo] : LangExpr
+/-- info: [Lang| let foo := 12 in foo] : LangExpr -/
+#guard_msgs in --#
 #check [Lang|
   let foo := 12 in foo
 ]
 
--- [Lang| let foo := 12 in let bar := foo in foo] : LangExpr
+/-- info: [Lang| let foo := 12 in let bar := foo in foo] : LangExpr -/
+#guard_msgs in --#
 #check [Lang|
   let foo := 12 in
   let bar := foo in

@@ -14,13 +14,13 @@ open Lean
 syntax:10 (name := lxor) term:10 " LXOR " term:11 : term
 
 @[macro lxor] def lxorImpl : Macro
-  | `($l:term LXOR $r:term) => `(!$l && $r) -- 我们可以使用引号机制在宏中创建 `Syntax`
+  | `($l:term LXOR $r:term) => `(!$l && $r) -- we can use the quotation mechanism to create `Syntax` in macros
   | _ => Macro.throwUnsupported
 
-#eval true LXOR true -- false
-#eval true LXOR false -- false
-#eval false LXOR true -- true
-#eval false LXOR false -- false
+#guard (true LXOR true) == false
+#guard (true LXOR false) == false
+#guard (false LXOR true) == true
+#guard (false LXOR false) == false
 
 /-
 这非常简单！宏可以使用 `Macro.throwUnsupported` 函数表示它“不认为自己负责处理这种语法”。在这个例子中，它仅仅用于填充一个永远不应该被触发的通配符模式。
@@ -29,21 +29,28 @@ syntax:10 (name := lxor) term:10 " LXOR " term:11 : term
 -/
 
 @[macro lxor] def lxorImpl2 : Macro
-  -- 处理左右两侧为这些特定标识符的特殊情况
+  -- special case that changes behaviour of the case where the left and
+  -- right hand side are these specific identifiers
   | `(true LXOR true) => `(true)
   | _ => Macro.throwUnsupported
 
-#eval true LXOR true -- true，由新宏处理
-#eval true LXOR false -- false，仍由旧宏处理
+-- This is handled by the new macro.
+#guard (true LXOR true) == true
+
+-- This is still handled by the old macro.
+#guard (true LXOR false) == false
 
 /-
 这种能力显然非常强大！在不经过深思熟虑的情况下不要轻易使用它，因为它可能在编写代码时引入奇怪的行为。以下例子展示了这种奇怪的行为：
 -/
 
-#eval true LXOR true -- true，由新宏处理
+-- This is handled by the new macro.
+#guard (true LXOR true) == true
 
 def foo := true
-#eval foo LXOR foo -- false，由旧宏处理，毕竟标识符的名字不同
+
+-- This is handled by the old macro because the identifiers have different names.
+#guard (foo LXOR foo) == false
 
 /-
 如果不知道这个宏是如何实现的，那么调试这个问题的开发者可能会非常困惑。
@@ -74,11 +81,10 @@ macro_rules
 
 macro l:term:10 " ⊕ " r:term:11 : term => `((!$l && $r) || ($l && !$r))
 
-#eval true ⊕ true -- false
-#eval true ⊕ false -- true
-#eval false ⊕ true -- true
-#eval false ⊕ false -- false
-
+#guard (true ⊕ true) == false
+#guard (true ⊕ false) == true
+#guard (false ⊕ true) == true
+#guard (false ⊕ false) == false
 
 /-
 如你所见，`macro` 已经非常接近 `notation` 了：
@@ -113,9 +119,9 @@ instance : Coe (TSyntax `a) (TSyntax `b) where
 /-!
 这将允许 Lean 自动执行类型转换。如果你发现你的 `a` 不能在此处替代 `b`，恭喜你，你刚刚发现了你的 `Syntax` 函数中的一个 bug。类似于 Lean 编译器，你还可以声明特定于某些 `TSyntax` 变体的函数。例如，如我们在语法章节中所见，已经存在如下函数：
 -/
-
-#check TSyntax.getNat -- TSyntax.getNat : TSyntax numLitKind → Nat
-
+/-- info: Lean.TSyntax.getNat (s : NumLit) : Nat -/
+#guard_msgs in --#
+#check TSyntax.getNat
 /-!
 此函数不会发生错误，因为我们知道传递给它的 `Syntax` 是一个数字字面量，因此可以自然地转换为 `Nat`。
 
@@ -137,16 +143,21 @@ instance : Coe (TSyntax `a) (TSyntax `b) where
 例如：
 -/
 
--- 如果可能的话，在语法上从元组中切掉第一个元素
+-- syntactically cut away the first element of a tuple if possible
 syntax "cut_tuple " "(" term ", " term,+ ")" : term
 
 macro_rules
-  -- 切掉一对中的一个元素是不可能的，因为这不会形成元组
+  -- cutting away one element of a pair isn't possible, it would not result in a tuple
   | `(cut_tuple ($x, $y)) => `(($x, $y))
-  | `(cut_tuple ($x, $y, $xs,*)) => `(($y, $xs,*))
+  | `(cut_tuple ($_x, $y, $xs,*)) => `(($y, $xs,*))
 
-#check cut_tuple (1, 2) -- (1, 2) : Nat × Nat
-#check cut_tuple (1, 2, 3) -- (2, 3) : Nat × Nat
+/-- info: (1, 2) : Nat × Nat -/
+#guard_msgs in --#
+#check cut_tuple (1, 2)
+
+/-- info: (2, 3) : Nat × Nat -/
+#guard_msgs in --#
+#check cut_tuple (1, 2, 3)
 
 /-!
 本节的最后一部分将介绍所谓的「反引号拼接」。反引号拼接有两种类型，首先是可选拼接。例如，我们可能会声明一个带有可选填参数的语法，比如我们自己的 `let`。（现实例子是，仿写另一种函数式语言中的 `let`）：
@@ -165,20 +176,22 @@ macro_rules
 这里的 `$[...]?` 部分就是拼接，它的作用基本上是说「如果这部分语法不存在，那么就忽略右侧涉及的反引号变量」。所以现在我们可以在无论有无类型说明的情况下运行这个语法：
 -/
 
-#eval mylet x := 5 in x - 10 -- 0，因为 `Nat` 的减法行为
-#eval mylet x : Int := 5 in x - 10 -- -5，因为现在它是 `Int` 类型
+-- Natural number subtraction is truncated at zero.
+#guard (mylet x := 5 in x - 10) == 0
+
+#guard (mylet x : Int := 5 in x - 10) == -5
 
 /-!
 第二种拼接可能会让读者联想到例如在 Python 中看到的列表推导式。演示：
 -/
 
--- 对每个列表元素执行函数
+-- run the function given at the end for each element of the list
 syntax "foreach " "[" term,* "]" term : term
 
 macro_rules
   | `(foreach [ $[$x:term],* ] $func:term) => `(let f := $func; [ $[f $x],* ])
 
-#eval foreach [1,2,3,4] (Nat.add 2) -- [3, 4, 5, 6]
+#guard (foreach [1,2,3,4] (Nat.add 2)) == [3, 4, 5, 6]
 
 /-!
 在这种情况下，`$[...],*` 部分是拼接。在匹配部分，它会尝试根据我们定义的模式进行重复匹配（根据我们指定的分隔符）。然而，不同于常规的分隔符匹配，它不会返回 `Array` 或 `SepArray`，而是允许我们在右侧写另一个拼接，每次匹配到我们指定的模式时，该拼接都会被计算，并使用每次匹配中的特定值。
@@ -189,14 +202,14 @@ macro_rules
 如果你熟悉其他语言（如 C）的宏系统，你可能已经听说过所谓的宏卫生问题。宏卫生问题指的是，当宏引入的标识符与它包含的某些语法中的标识符发生冲突时。例如:
 -/
 
--- 应用这个宏会生成一个绑定了新标识符 `x` 的函数。
+-- Applying this macro produces a function that binds a new identifier `x`.
 macro "const" e:term : term => `(fun x => $e)
 
--- 但是 `x` 也可以由用户定义
+-- But `x` can also be defined by a user
 def x : Nat := 42
 
--- 编译器在替换 `$e` 时应该使用哪个 `x`？
-#eval (const x) 10 -- 42
+-- Which `x` should be used by the compiler in place of `$e`?
+#guard (const x) 10 == 42
 
 /-
 鉴于宏只执行语法转换，你可能会预期上面的 `eval` 返回 10 而不是 42：毕竟，结果语法应该是 `(fun x => x) 10`。虽然这显然不是作者的本意，但在更原始的宏系统（如 C 语言的宏系统）中，这就是会发生的情况。那么 Lean 是如何避免这些宏卫生问题的呢？你可以在出色的论文 [Beyond Notations](https://lmcs.episciences.org/9362/pdf) 中详细阅读 Lean 的这个思想和实现。我们这里只做一个概述，因为具体细节对实际使用没有那么大的意义。
@@ -278,11 +291,15 @@ syntax "error_position" ident : term
 
 macro_rules
   | `(error_position all) => Macro.throwError "Ahhh"
-  -- `%$tk` 语法给 `%` 之前的东西命名为 `tk`，本例中是 `error_position`。
+  -- the `%$tk` syntax gives us the Syntax of the thing before the %,
+  -- in this case `error_position`, giving it the name `tk`
   | `(error_position%$tk first) => withRef tk (Macro.throwError "Ahhh")
 
-#check_failure error_position all -- 错误在 `error_position all` 处显示
-#check_failure error_position first -- 错误仅在 `error_position` 处显示
+-- The error is indicated at `error_position all`.
+#check_failure error_position all
+
+-- The error is only indicated at `error_position`.
+#check_failure error_position first
 
 /-
 显然，以这种方式控制错误的位置对提供良好的用户体验非常重要。
@@ -300,11 +317,11 @@ syntax "[Arith|" arith "]" : term
 
 macro_rules
   | `([Arith| $x:num]) => `($x)
-  | `([Arith| $x:arith + $y:arith]) => `([Arith| $x] + [Arith| $y]) -- 递归宏是可以实现的
+  | `([Arith| $x:arith + $y:arith]) => `([Arith| $x] + [Arith| $y]) -- recursive macros are possible
   | `([Arith| $x:arith - $y:arith]) => `([Arith| $x] - [Arith| $y])
   | `([Arith| ($x:arith)]) => `([Arith| $x])
 
-#eval [Arith| (12 + 3) - 4] -- 11
+#guard [Arith| (12 + 3) - 4] == 11
 
 /-!
 如果你想构建更复杂的内容，比如包含变量的表达式，或许可以考虑使用宏来构建一个归纳类型。一旦你将算术表达式作为归纳类型，你就可以编写一个函数，该函数接受某种形式的变量赋值并对给定表达式进行求值。你还可以尝试使用一些特殊的语法将任意 `term` 嵌入到你的算术语言中，或者发挥你的想象力做其他事情。
@@ -313,17 +330,6 @@ macro_rules
 ### 绑定（续）
 正如在语法章节中所承诺的，这里是绑定 2.0。我们将从重新引入集合理论开始：
 -/
-def Set (α : Type u) := α → Prop
-def Set.mem (X : Set α) (x : α) : Prop := X x
-
--- 集成到已经存在的成员符号类中
-instance : Membership α (Set α) where
-  mem := Set.mem
-
-def Set.empty : Set α := λ _ => False
-
--- 基本的 "所有满足某条件的元素" 函数，用于符号表示法
-def setOf {α : Type} (p : α → Prop) : Set α := p
 
 /-!
 本节的目标是允许 `{x : X | p x}` 和 `{x ∈ X, p x}` 的表示法。原则上，有两种方法可以实现：
@@ -332,41 +338,63 @@ def setOf {α : Type} (p : α → Prop) : Set α := p
 
 在本节中，我们将采用方法 2，因为它更易于复用。
 -/
+def Set (α : Type u) := α → Prop
+def Set.mem (X : Set α) (x : α) : Prop := X x
+
+-- Integrate into the already existing typeclass for membership notation
+instance : Membership α (Set α) where
+  mem := Set.mem
+
+def Set.empty : Set α := λ _ => False
+
+-- the basic "all elements such that" function for the notation
+def setOf {α : Type} (p : α → Prop) : Set α := p
+
+/-!
+现在我们来定义两个我们感兴趣的绑定符号构造：
+-/
 
 declare_syntax_cat binder_construct
 syntax "{" binder_construct "|" term "}" : term
 
 /-!
-现在我们来定义两个我们感兴趣的绑定符号构造：
+最后，我们为语法扩展定义宏：
 -/
 syntax ident " : " term : binder_construct
 syntax ident " ∈ " term : binder_construct
 
-/-!
-最后，我们为语法扩展定义宏：
+/-
+以下是使用新语法的示例：
 -/
 
 macro_rules
   | `({ $var:ident : $ty:term | $body:term }) => `(setOf (fun ($var : $ty) => $body))
   | `({ $var:ident ∈ $s:term | $body:term }) => `(setOf (fun $var => $var ∈ $s ∧ $body))
 
-/-
-以下是使用新语法的示例：
--/
--- 旧示例，使用更好的语法：
-#check { x : Nat | x ≤ 1 } -- setOf fun x => x ≤ 1 : Set Nat
+-- Old examples with better syntax:
+/-- info: setOf fun x => x ≤ 1 : Set Nat -/
+#guard_msgs in --#
+#check { x : Nat | x ≤ 1 }
 
 example : 1 ∈ { y : Nat | y ≤ 1 } := by simp[Membership.mem, Set.mem, setOf]
 example : 2 ∈ { y : Nat | y ≤ 3 ∧ 1 ≤ y } := by simp[Membership.mem, Set.mem, setOf]
 
--- 新示例：
+-- New examples:
 def oneSet : Set Nat := λ x => x = 1
-#check { x ∈ oneSet | 10 ≤ x } -- setOf fun x => x ∈ oneSet ∧ 10 ≤ x : Set Nat
+
+/-- info: setOf fun x => x ∈ oneSet ∧ 10 ≤ x : Set Nat -/
+#guard_msgs in --#
+#check { x ∈ oneSet | 10 ≤ x }
 
 example : ∀ x, ¬(x ∈ { y ∈ oneSet | y ≠ 1 }) := by
   intro x h
+
   -- h : x ∈ setOf fun y => y ∈ oneSet ∧ y ≠ 1
+  guard_hyp h :ₛ x ∈ setOf fun y => y ∈ oneSet ∧ y ≠ 1
+
   -- ⊢ False
+  guard_target =ₛ False
+
   cases h
   -- : x ∈ oneSet
   -- : x ≠ 1

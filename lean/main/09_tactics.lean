@@ -20,6 +20,8 @@ import Lean.Elab.Tactic
 
 macro "custom_sorry_macro" : tactic => `(tactic| sorry)
 
+set_option warn.sorry false in --#
+
 example : 1 = 42 := by
   custom_sorry_macro
 
@@ -30,15 +32,13 @@ example : 1 = 42 := by
 -/
 
 syntax "custom_tactic" : tactic
-/-
-```lean
-/-- 错误：策略 'tacticCustom_tactic' 尚未实现 -/
+
+/-- error: Tactic `tacticCustom_tactic` has not been implemented -/
 #guard_msgs in --#
 example : 42 = 42 := by
   custom_tactic
   sorry
-```
--/
+
 /-
 接下来我们将在 `custom_tactic` 中添加 `rfl` 策略，这将允许我们证明前面的定理。
 -/
@@ -47,20 +47,23 @@ macro_rules
 | `(tactic| custom_tactic) => `(tactic| rfl)
 
 example : 42 = 42 := by
-   custom_tactic
--- Goals accomplished 🎉
+  custom_tactic
 
 /-
 测试一个稍难的例子，它不能直接被 `rfl` 证明：
 -/
 
-#check_failure (by custom_tactic : 43 = 43 ∧ 42 = 42)
--- type mismatch
---   Iff.rfl
--- has type
---   ?m.1437 ↔ ?m.1437 : Prop
--- but is expected to have type
---   43 = 43 ∧ 42 = 42 : Prop
+/--
+error: Tactic `rfl` failed: The left-hand side
+  43 = 43
+is not definitionally equal to the right-hand side
+  42 = 42
+
+⊢ 43 = 43 ∧ 42 = 42
+-/
+#guard_msgs in --#
+example : 43 = 43 ∧ 42 = 42 := by
+  custom_tactic
 
 /-
 我们通过一个策略扩展 `custom_tactic`，该策略尝试使用 `apply And.intro` 分解 `And`，然后递归地对两个子情况应用 `custom_tactic`，并使用 `(<;> trivial)` 解决生成的子问题 `43 = 43` 和 `42 = 42`。
@@ -75,7 +78,6 @@ macro_rules
 
 example : 43 = 43 ∧ 42 = 42 := by
   custom_tactic
--- Goals accomplished 🎉
 
 /-
 总结一下，我们声明了一个可扩展的策略，名为 `custom_tactic`。最初，它完全没有任何实现。我们将 `rfl` 作为 `custom_tactic` 的一个实现，这使它能够解决目标 `42 = 42`。然后我们尝试了一个更难的定理 `43 = 43 ∧ 42 = 42`，而 `custom_tactic` 无法解决。随后我们丰富了 `custom_tactic`，使其能够通过 `And.intro` 分解「AND」，并且在两个子情况下递归调用 `custom_tactic`。
@@ -85,21 +87,25 @@ example : 43 = 43 ∧ 42 = 42 := by
 在上一节中，我们提到 `a <;> b` 意味着「运行 `a`，然后对所有生成的目标运行 `b`」。实际上，`<;>` 本身是一个策略宏。在本节中，我们将实现 `a and_then b` 语法，它代表「运行 `a`，然后对所有目标运行 `b`」。
 -/
 
--- 1. 我们声明语法 `and_then`
+-- 1. We declare the syntax `and_then`
 syntax tactic " and_then " tactic : tactic
 
--- 2. 我们编写扩展器，将策略扩展为运行 `a`，然后对 `a` 生成的所有目标运行 `b`。
+-- 2. We write the expander that expands the tactic
+--    into running `a`, and then running `b` on all goals produced by `a`.
 macro_rules
 | `(tactic| $a:tactic and_then $b:tactic) =>
     `(tactic| $a:tactic; all_goals $b:tactic)
 
--- 3. 我们测试这个策略。
+-- 3. We test this tactic.
 theorem test_and_then: 1 = 1 ∧ 2 = 2 := by
   apply And.intro and_then rfl
 
+/--
+info: theorem test_and_then : 1 = 1 ∧ 2 = 2 :=
+⟨Eq.refl 1, Eq.refl 2⟩
+-/
+#guard_msgs in --#
 #print test_and_then
--- theorem test_and_then : 1 = 1 ∧ 2 = 2 :=
--- { left := Eq.refl 1, right := Eq.refl 2 }
 
 /-
 ## 探索 `TacticM`
@@ -119,9 +125,12 @@ example : 1 = 2 := by
 elab "custom_sorry_0" : tactic => do
   return
 
+set_option warn.sorry false in --#
+
 example : 1 = 2 := by
   custom_sorry_0
--- unsolved goals: ⊢ 1 = 2
+  -- unsolved goals: ⊢ 1 = 2
+  guard_target =ₛ 1 = 2
   sorry
 
 /-
@@ -132,34 +141,52 @@ example : 1 = 2 := by
 但首先，我们需要使用 `Lean.Elab.Tactic.withMainContext` 开始我们的策略，它在更新后的语境中计算 `TacticM`。
 -/
 
-elab "custom_sorry_1" : tactic =>
-  Lean.Elab.Tactic.withMainContext do
-    let goal ← Lean.Elab.Tactic.getMainGoal
-    let goalDecl ← goal.getDecl
-    let goalType := goalDecl.type
-    dbg_trace f!"goal type: {goalType}"
+open Lean Elab Tactic Meta in
 
+elab "custom_sorry_1" : tactic => withMainContext do
+  let goal ← getMainGoal
+  let goalDecl ← goal.getDecl
+  let goalType := goalDecl.type
+  Lean.logInfo f!"raw goal type: {goalType}"
+  Lean.logInfo f!"goal type: {← ppExpr goalType}"
+
+set_option warn.sorry false in --#
+
+/--
+info: raw goal type: Eq.{1} Nat (OfNat.ofNat.{0} Nat 1 (instOfNatNat 1)) (OfNat.ofNat.{0} Nat 2 (instOfNatNat 2))
+---
+info: goal type: 1 = 2
+-/
+#guard_msgs (info) in --#
 example : 1 = 2 := by
   custom_sorry_1
--- goal type: Eq.{1} Nat (OfNat.ofNat.{0} Nat 1 (instOfNatNat 1)) (OfNat.ofNat.{0} Nat 2 (instOfNatNat 2))
--- unsolved goals: ⊢ 1 = 2
+
+  -- unsolved goals: ⊢ 1 = 2
+  guard_target =ₛ 1 = 2
+
   sorry
 
 /-
 为了 `sorry` 这个目标，我们可以用 `Lean.Elab.admitGoal`：
 -/
 
-elab "custom_sorry_2" : tactic =>
-  Lean.Elab.Tactic.withMainContext do
-    let goal ← Lean.Elab.Tactic.getMainGoal
-    Lean.Elab.admitGoal goal
+open Lean Elab Tactic in
 
+elab "custom_sorry_2" : tactic => withMainContext do
+  let goal ← getMainGoal
+  admitGoal goal
+
+/-- warning: declaration uses `sorry` -/
+#guard_msgs in --#
 theorem test_custom_sorry : 1 = 2 := by
   custom_sorry_2
 
+/--
+info: theorem test_custom_sorry : 1 = 2 :=
+sorry
+-/
+#guard_msgs in --#
 #print test_custom_sorry
--- theorem test_custom_sorry : 1 = 2 :=
--- sorryAx (1 = 2) true
 
 /-
 我们不再出现错误 `unsolved goals: ⊢ 1 = 2`。
@@ -195,144 +222,239 @@ theorem assump_wrong (H1 : 1 = 1) : 2 = 2 := by
 我们首先通过访问目标及其类型，来了解我们正在试图证明什么。`goal` 变量很快将被用于帮助我们创建错误信息。
 -/
 
-elab "custom_assump_0" : tactic =>
-  Lean.Elab.Tactic.withMainContext do
-    let goalType ← Lean.Elab.Tactic.getMainTarget
-    dbg_trace f!"goal type: {goalType}"
+open Lean Elab Tactic Meta in
 
+elab "custom_assump_0" : tactic => withMainContext do
+    let goalType ← getMainTarget
+    Lean.logInfo f!"raw goal type: {goalType}"
+    Lean.logInfo f!"goal type: {← ppExpr goalType}"
+
+set_option warn.sorry false in --#
+
+/--
+info: raw goal type: Eq.{1} Nat (OfNat.ofNat.{0} Nat 2 (instOfNatNat 2)) (OfNat.ofNat.{0} Nat 2 (instOfNatNat 2))
+---
+info: goal type: 2 = 2
+-/
+#guard_msgs (info) in --#
 example (H1 : 1 = 1) (H2 : 2 = 2): 2 = 2 := by
   custom_assump_0
--- goal type: Eq.{1} Nat (OfNat.ofNat.{0} Nat 2 (instOfNatNat 2)) (OfNat.ofNat.{0} Nat 2 (instOfNatNat 2))
--- unsolved goals
--- H1 : 1 = 1
--- H2 : 2 = 2
--- ⊢ 2 = 2
+
+  -- unsolved goals
+  -- H1 : 1 = 1
+  -- H2 : 2 = 2
+  -- ⊢ 2 = 2
+  guard_hyp H1 :ₛ 1 = 1
+  guard_hyp H2 :ₛ 2 = 2
+  guard_target =ₛ 2 = 2
+
   sorry
 
+set_option warn.sorry false in --#
+
+/--
+info: raw goal type: Eq.{1} Nat (OfNat.ofNat.{0} Nat 2 (instOfNatNat 2)) (OfNat.ofNat.{0} Nat 2 (instOfNatNat 2))
+---
+info: goal type: 2 = 2
+-/
+#guard_msgs (info) in --#
 example (H1 : 1 = 1): 2 = 2 := by
   custom_assump_0
--- goal type: Eq.{1} Nat (OfNat.ofNat.{0} Nat 2 (instOfNatNat 2)) (OfNat.ofNat.{0} Nat 2 (instOfNatNat 2))
--- unsolved goals
--- H1 : 1 = 1
--- ⊢ 2 = 2
+
+  -- unsolved goals
+  -- H1 : 1 = 1
+  -- ⊢ 2 = 2
+  guard_hyp H1 :ₛ 1 = 1
+  guard_target =ₛ 2 = 2
+
   sorry
 
 /-
 接下来，我们访问存储在名为 `LocalContext` 的数据结构中的假设列表。可以通过 `Lean.MonadLCtx.getLCtx` 访问它。`LocalContext` 包含 `LocalDeclaration`，我们可以从中提取信息，如声明的名称（`.userName`）和声明的表达式（`.toExpr`）。让我们编写一个名为 `list_local_decls` 的策略，打印出局部声明：
 -/
 
-elab "list_local_decls_1" : tactic =>
-  Lean.Elab.Tactic.withMainContext do
-    let ctx ← Lean.MonadLCtx.getLCtx -- 获取局部语境
-    ctx.forM fun decl: Lean.LocalDecl => do
-      let declExpr := decl.toExpr -- 找到声明的表达式
-      let declName := decl.userName -- 找到声明的名称
-      dbg_trace f!"+ local decl: name: {declName} | expr: {declExpr}"
+open Lean Elab Tactic Meta in
 
-example (H1 : 1 = 1) (H2 : 2 = 2): 1 = 1 := by
+elab "list_local_decls_1" : tactic => withMainContext do
+  let ctx ← Lean.MonadLCtx.getLCtx -- get the local context.
+  for decl in ctx do
+    let declExpr := decl.toExpr -- Find the expression of the declaration.
+    let declName := decl.userName -- Find the name of the declaration.
+
+    -- we drop the number suffix for printing
+    let displayDeclExpr : Expr → Name := fun expr =>
+      match expr.fvarId!.name with
+      | .num parent _ => parent
+      | name => name
+
+    Lean.logInfo <|
+      f!"local decl:\n" ++
+      f!"  name: {declName}\n" ++
+      f!"  expr: {displayDeclExpr declExpr}"
+
+/--
+info: local decl:
+  name: _example
+  expr: _uniq
+---
+info: local decl:
+  name: _H1
+  expr: _uniq
+---
+info: local decl:
+  name: _H2
+  expr: _uniq
+-/
+#guard_msgs in --#
+example (_H1 : 1 = 1) (_H2 : 2 = 2): 1 = 1 := by
   list_local_decls_1
--- + local decl: name: test_list_local_decls_1 | expr: _uniq.3339
--- + local decl: name: H1 | expr: _uniq.3340
--- + local decl: name: H2 | expr: _uniq.3341
   rfl
 
 /-
 回想一下，我们正在寻找一个具有与假设相同类型的局部声明。我们可以通过在局部声明的表达式上调用 `Lean.Meta.inferType` 来获取 `LocalDecl` 的类型。
 -/
 
-elab "list_local_decls_2" : tactic =>
-  Lean.Elab.Tactic.withMainContext do
-    let ctx ← Lean.MonadLCtx.getLCtx -- 获取局部语境
-    ctx.forM fun decl: Lean.LocalDecl => do
-      let declExpr := decl.toExpr -- 找到声明的表达式
-      let declName := decl.userName -- 找到声明的名称
-      let declType ← Lean.Meta.inferType declExpr -- **新事件：** 找到类型
-      dbg_trace f!"+ local decl: name: {declName} | expr: {declExpr} | type: {declType}"
+open Lean Elab Tactic Meta in
 
-example (H1 : 1 = 1) (H2 : 2 = 2): 1 = 1 := by
+elab "list_local_decls_2" : tactic => withMainContext do
+  let ctx ← MonadLCtx.getLCtx -- get the local context.
+  for decl in ctx do
+    let declExpr := decl.toExpr -- Find the expression of the declaration.
+    let declName := decl.userName -- Find the name of the declaration.
+    let declType ← inferType declExpr -- **NEW:** Find the type.
+
+    -- we drop the number suffix for printing
+    let displayDeclExpr : Expr → Name := fun expr =>
+      match expr.fvarId!.name with
+      | .num parent _ => parent
+      | name => name
+
+    Lean.logInfo <|
+      f!"local decl:\n" ++
+      f!"  name: {declName}\n" ++
+      f!"  expr: {displayDeclExpr declExpr}\n" ++
+      f!"  type: {← ppExpr declType}"
+
+/--
+info: local decl:
+  name: _example
+  expr: _uniq
+  type: 1 = 1 → 2 = 2 → 1 = 1
+---
+info: local decl:
+  name: _H1
+  expr: _uniq
+  type: 1 = 1
+---
+info: local decl:
+  name: _H2
+  expr: _uniq
+  type: 2 = 2
+-/
+#guard_msgs in --#
+example (_H1 : 1 = 1) (_H2 : 2 = 2): 1 = 1 := by
   list_local_decls_2
-  -- + local decl: name: test_list_local_decls_2 | expr: _uniq.4263 | type: (Eq.{1} Nat ...)
-  -- + local decl: name: H1 | expr: _uniq.4264 | type: Eq.{1} Nat ...)
-  -- + local decl: name: H2 | expr: _uniq.4265 | type: Eq.{1} Nat ...)
   rfl
 
 /-
 我们使用 `Lean.Meta.isExprDefEq` 检查 `LocalDecl` 的类型是否与目标类型相等。可以看到，我们在 `eq?` 处检查类型是否相等，并打印出 `H1` 与目标类型相同（`local decl[EQUAL? true]: name: H1`），同时我们也打印出 `H2` 的类型不相同（`local decl[EQUAL? false]: name: H2`）：
 -/
 
-elab "list_local_decls_3" : tactic =>
-  Lean.Elab.Tactic.withMainContext do
-    let goalType ← Lean.Elab.Tactic.getMainTarget
-    let ctx ← Lean.MonadLCtx.getLCtx -- 获取局部语境
-    ctx.forM fun decl: Lean.LocalDecl => do
-      let declExpr := decl.toExpr -- 找到声明的表达式
-      let declName := decl.userName -- 找到声明的名称
-      let declType ← Lean.Meta.inferType declExpr -- 找到类型
-      let eq? ← Lean.Meta.isExprDefEq declType goalType -- **新事件：** 检查是否与目标类型等价
-      dbg_trace f!"+ local decl[EQUAL? {eq?}]: name: {declName}"
+open Lean Elab Tactic Meta in
 
-example (H1 : 1 = 1) (H2 : 2 = 2): 1 = 1 := by
+elab "list_local_decls_3" : tactic => withMainContext do
+  let goalType ← getMainTarget
+  let ctx ← MonadLCtx.getLCtx -- get the local context.
+  for decl in ctx do
+    let declExpr := decl.toExpr -- Find the expression of the declaration.
+    let declName := decl.userName -- Find the name of the declaration.
+    let declType ← inferType declExpr -- Find the type.
+    let eq? ← isExprDefEq declType goalType -- **NEW** Check if type equals goal type.
+    Lean.logInfo f!"local decl[EQUAL? {eq?}]: name: {declName}"
+
+/--
+info: local decl[EQUAL? false]: name: _example
+---
+info: local decl[EQUAL? true]: name: _H1
+---
+info: local decl[EQUAL? false]: name: _H2
+-/
+#guard_msgs in --#
+example (_H1 : 1 = 1) (_H2 : 2 = 2): 1 = 1 := by
   list_local_decls_3
--- + local decl[EQUAL? false]: name: test_list_local_decls_3
--- + local decl[EQUAL? true]: name: H1
--- + local decl[EQUAL? false]: name: H2
   rfl
 
 /-
 最后，我们将这些部分组合在一起，编写一个遍历所有声明并找到具有正确类型的声明的策略。我们使用 `lctx.findDeclM?` 遍历声明。使用 `Lean.Meta.inferType` 推断声明的类型。使用 `Lean.Meta.isExprDefEq` 检查声明的类型是否与目标相同：
 -/
 
-elab "custom_assump_1" : tactic =>
-  Lean.Elab.Tactic.withMainContext do
-    let goalType ← Lean.Elab.Tactic.getMainTarget
-    let lctx ← Lean.MonadLCtx.getLCtx
-    -- 在局部证明中迭代...
-    let option_matching_expr ← lctx.findDeclM? fun ldecl: Lean.LocalDecl => do
-      let declExpr := ldecl.toExpr -- 找到声明的表达式
-      let declType ← Lean.Meta.inferType declExpr -- 找到类型
-      if (← Lean.Meta.isExprDefEq declType goalType) -- 检查是否与目标类型等价
-      then return some declExpr -- 如果等价，成功！
-      else return none          -- 未找到
-    dbg_trace f!"matching_expr: {option_matching_expr}"
+open Lean Elab Tactic Meta in
 
-example (H1 : 1 = 1) (H2 : 2 = 2) : 2 = 2 := by
+elab "custom_assump_1" : tactic => withMainContext do
+  let goalType ← getMainTarget
+  let lctx ← MonadLCtx.getLCtx
+  -- Iterate over the local declarations...
+  let matching_expr? ← lctx.findDeclM? fun ldecl: Lean.LocalDecl => do
+    let declExpr := ldecl.toExpr -- Find the expression of the declaration.
+    let declType ← inferType declExpr -- Find the type.
+    -- Check if type equals goal type.
+    if (← isExprDefEq declType goalType) then
+      -- If equal, success!
+      return some declExpr
+    else
+      -- Not found.
+      return none
+  match matching_expr? with
+  | some matching_expr => Lean.logInfo f!"matching_expr: {← ppExpr matching_expr}"
+  | none => Lean.logInfo f!"matching_expr: none"
+
+/-- info: matching_expr: _H2 -/
+#guard_msgs in --#
+example (_H1 : 1 = 1) (_H2 : 2 = 2) : 2 = 2 := by
   custom_assump_1
--- matching_expr: some _uniq.6241
   rfl
 
-example (H1 : 1 = 1) : 2 = 2 := by
+/-- info: matching_expr: none -/
+#guard_msgs in --#
+example (_H1 : 1 = 1) : 2 = 2 := by
   custom_assump_1
--- matching_expr: none
   rfl
 
 /-
 现在我们能够找到匹配的表达式，需要使用匹配来证成定理。我们通过 `Lean.Elab.Tactic.closeMainGoal` 来完成这一操作。如果没有找到匹配的表达式，我们会使用 `Lean.Meta.throwTacticEx` 抛出一个错误，允许我们针对给定的目标报告错误。在抛出此错误时，我们使用 `m!"..."` 来格式化错误信息，这会生成一个 `MessageData`。与生成 `Format` 的 `f!"..."` 相比，`MessageData` 提供了更友好的错误信息，这是因为 `MessageData` 还会运行**反详译**，使其能够将像 `(Eq.{1} Nat (OfNat.ofNat.{0} Nat 2 (instOfNatNat 2)) (OfNat.ofNat.{0} Nat 2 (instOfNatNat 2)))` 这样的原始 Lean 项转换为易读的字符串，例如 `(2 = 2)`。完整的代码示例如下：
 -/
 
-elab "custom_assump_2" : tactic =>
-  Lean.Elab.Tactic.withMainContext do
-    let goal ← Lean.Elab.Tactic.getMainGoal
-    let goalType ← Lean.Elab.Tactic.getMainTarget
-    let ctx ← Lean.MonadLCtx.getLCtx
-    let option_matching_expr ← ctx.findDeclM? fun decl: Lean.LocalDecl => do
-      let declExpr := decl.toExpr
-      let declType ← Lean.Meta.inferType declExpr
-      if ← Lean.Meta.isExprDefEq declType goalType
-        then return Option.some declExpr
-        else return Option.none
-    match option_matching_expr with
-    | some e => Lean.Elab.Tactic.closeMainGoal `custom_assump_2 e
-    | none =>
-      Lean.Meta.throwTacticEx `custom_assump_2 goal
-        (m!"unable to find matching hypothesis of type ({goalType})")
+open Lean Elab Tactic Meta in
 
-example (H1 : 1 = 1) (H2 : 2 = 2) : 2 = 2 := by
+elab "custom_assump_2" : tactic => withMainContext do
+  let goal ← getMainGoal
+  let goalType ← getMainTarget
+  let ctx ← Lean.MonadLCtx.getLCtx
+  let option_matching_expr ← ctx.findDeclM? fun decl: Lean.LocalDecl => do
+    let declExpr := decl.toExpr
+    let declType ← inferType declExpr
+    if ← isExprDefEq declType goalType then
+      return Option.some declExpr
+    else
+      return Option.none
+  match option_matching_expr with
+  | some e => closeMainGoal `custom_assump_2 e
+  | none =>
+    throwTacticEx `custom_assump_2 goal
+      (m!"unable to find matching hypothesis of type ({goalType})")
+
+example (_H1 : 1 = 1) (H2 : 2 = 2) : 2 = 2 := by
   custom_assump_2
 
-#check_failure (by custom_assump_2 : (H1 : 1 = 1) → 2 = 2)
--- tactic 'custom_assump_2' failed, unable to find matching hypothesis of type (2 = 2)
--- H1 : 1 = 1
--- ⊢ 2 = 2
+/--
+error: Tactic `custom_assump_2` failed: unable to find matching hypothesis of type (2 = 2)
+
+H1 : 1 = 1
+⊢ 2 = 2
+-/
+#guard_msgs in --#
+example (H1 : 1 = 1) : 2 = 2 := by
+  custom_assump_2
 
 /-
 ### 调整语境
@@ -345,31 +467,36 @@ example (H1 : 1 = 1) (H2 : 2 = 2) : 2 = 2 := by
 -/
 
 open Lean.Elab.Tactic in
-elab "custom_let " n:ident " : " t:term " := " v:term : tactic =>
-  withMainContext do
-    let t ← elabTerm t none
-    let v ← elabTermEnsuringType v t
-    liftMetaTactic fun mvarId => do
-      let mvarIdNew ← mvarId.define n.getId t v
-      let (_, mvarIdNew) ← mvarIdNew.intro1P
-      return [mvarIdNew]
+
+elab "custom_let " n:ident " : " t:term " := " v:term : tactic => withMainContext do
+  let t ← elabTerm t none
+  let v ← elabTermEnsuringType v t
+  liftMetaTactic fun mvarId => do
+    let mvarIdNew ← mvarId.define n.getId t v
+    let (_, mvarIdNew) ← mvarIdNew.intro1P
+    return [mvarIdNew]
 
 open Lean.Elab.Tactic in
-elab "custom_have " n:ident " : " t:term " := " v:term : tactic =>
-  withMainContext do
-    let t ← elabTerm t none
-    let v ← elabTermEnsuringType v t
-    liftMetaTactic fun mvarId => do
-      let mvarIdNew ← mvarId.assert n.getId t v
-      let (_, mvarIdNew) ← mvarIdNew.intro1P
-      return [mvarIdNew]
+
+elab "custom_have " n:ident " : " t:term " := " v:term : tactic => withMainContext do
+  let t ← elabTerm t none
+  let v ← elabTermEnsuringType v t
+  liftMetaTactic fun mvarId => do
+    let mvarIdNew ← mvarId.assert n.getId t v
+    let (_, mvarIdNew) ← mvarIdNew.intro1P
+    return [mvarIdNew]
 
 theorem test_faq_have : True := by
   custom_let n : Nat := 5
   custom_have h : n = n := rfl
--- n : Nat := 5
--- h : n = n
--- ⊢ True
+
+  -- n : Nat := 5
+  -- h : n = n
+  -- ⊢ True
+  guard_hyp n :ₛ Nat := 5
+  guard_hyp h :ₛ n = n
+  guard_target =ₛ True
+
   trivial
 
 /-
@@ -383,23 +510,28 @@ elab "reverse_goals" : tactic =>
     let goals : List Lean.MVarId ← Lean.Elab.Tactic.getGoals
     Lean.Elab.Tactic.setGoals goals.reverse
 
+set_option warn.sorry false in --#
+
 theorem test_reverse_goals : (1 = 2 ∧ 3 = 4) ∧ 5 = 6 := by
   constructor
   constructor
--- case left.left
--- ⊢ 1 = 2
--- case left.right
--- ⊢ 3 = 4
--- case right
--- ⊢ 5 = 6
+  -- case left.left
+  -- ⊢ 1 = 2
+  -- case left.right
+  -- ⊢ 3 = 4
+  -- case right
+  -- ⊢ 5 = 6
+
   reverse_goals
--- case right
--- ⊢ 5 = 6
--- case left.right
--- ⊢ 3 = 4
--- case left.left
--- ⊢ 1 = 2
-  all_goals sorry
+  next =>
+    guard_target =ₛ 5 = 6
+    sorry
+  next =>
+    guard_target =ₛ 3 = 4
+    sorry
+  next =>
+    guard_target =ₛ 1 = 2
+    sorry
 
 /-
 ## 常见问题
@@ -415,14 +547,17 @@ theorem test_reverse_goals : (1 = 2 ∧ 3 = 4) ∧ 5 = 6 := by
 回答：使用 `Lean.Elab.Tactic.getMainGoal`。
 -/
 
-elab "faq_main_goal" : tactic =>
-  Lean.Elab.Tactic.withMainContext do
-    let goal ← Lean.Elab.Tactic.getMainGoal
-    dbg_trace f!"goal: {goal.name}"
+open Lean Elab Tactic Meta in
 
+elab "faq_main_goal" : tactic => withMainContext do
+  let goal ← getMainGoal
+  let goalType ← goal.getType
+  Lean.logInfo f!"goal: {← ppExpr goalType}"
+
+/-- info: goal: 1 = 1 -/
+#guard_msgs in --#
 example : 1 = 1 := by
   faq_main_goal
--- goal: _uniq.9298
   rfl
 
 /-
@@ -431,20 +566,27 @@ example : 1 = 1 := by
 回答：使用 `getGoals`。
 -/
 
-elab "faq_get_goals" : tactic =>
-  Lean.Elab.Tactic.withMainContext do
-    let goals ← Lean.Elab.Tactic.getGoals
-    goals.forM $ fun goal => do
-      let goalType ← goal.getType
-      dbg_trace f!"goal: {goal.name} | type: {goalType}"
+open Lean Elab Tactic Meta in
 
+elab "faq_get_goals" : tactic => withMainContext do
+  let goals ← getGoals
+  for goal in goals do
+    let goalType ← goal.getType
+    Lean.logInfo f!"goal type: {← ppExpr goalType}"
+
+set_option warn.sorry false in --#
+
+/--
+info: goal type: false = true
+---
+info: goal type: true = true
+-/
+#guard_msgs (info) in --#
 example (b : Bool) : b = true := by
   cases b
   faq_get_goals
--- goal: _uniq.10067 | type: Eq.{1} Bool Bool.false Bool.true
--- goal: _uniq.10078 | type: Eq.{1} Bool Bool.true Bool.true
-  sorry
-  rfl
+  · sorry
+  · rfl
 
 /-
 **问题：如何获取目标的当前假设？**
@@ -452,21 +594,46 @@ example (b : Bool) : b = true := by
 回答：使用 `Lean.MonadLCtx.getLCtx` 获取局部语境，然后使用诸如 `foldlM` 和 `forM` 之类的访问器，遍历 `LocalContext` 中的 `LocalDeclaration`。
 -/
 
-elab "faq_get_hypotheses" : tactic =>
-  Lean.Elab.Tactic.withMainContext do
-  let ctx ← Lean.MonadLCtx.getLCtx -- 获取局部语境。
-  ctx.forM (fun (decl : Lean.LocalDecl) => do
-    let declExpr := decl.toExpr -- 找到声明的表达式。
-    let declType := decl.type -- 找到声明的类型。
-    let declName := decl.userName -- 找到声明的名称。
-    dbg_trace f!"局部声明: 名称: {declName} | 表达式: {declExpr} | 类型: {declType}"
-  )
+open Lean Elab Tactic Meta in
 
-example (H1 : 1 = 1) (H2 : 2 = 2): 3 = 3 := by
+elab "faq_get_hypotheses" : tactic => withMainContext do
+  let ctx ← MonadLCtx.getLCtx -- get the local context.
+  for decl in ctx do
+    let declExpr := decl.toExpr -- Find the expression of the declaration.
+    let declType := decl.type -- Find the type of the declaration.
+    let declName := decl.userName -- Find the name of the declaration.
+
+    -- we drop the number suffix for printing
+    let displayDeclExpr : Expr → Name := fun expr =>
+      match expr.fvarId!.name with
+      | .num parent _ => parent
+      | name => name
+
+    Lean.logInfo <|
+      f!"local decl:\n" ++
+      f!"  name: {declName}\n" ++
+      f!"  expr: {displayDeclExpr declExpr}\n" ++
+      f!"  type: {← ppExpr declType}"
+
+/--
+info: local decl:
+  name: _example
+  expr: _uniq
+  type: 1 = 1 → 2 = 2 → 3 = 3
+---
+info: local decl:
+  name: _H1
+  expr: _uniq
+  type: 1 = 1
+---
+info: local decl:
+  name: _H2
+  expr: _uniq
+  type: 2 = 2
+-/
+#guard_msgs in --#
+example (_H1 : 1 = 1) (_H2 : 2 = 2): 3 = 3 := by
   faq_get_hypotheses
-  -- local decl: name: _example | expr: _uniq.10814 | type: ...
-  -- local decl: name: H1 | expr: _uniq.10815 | type: ...
-  -- local decl: name: H2 | expr: _uniq.10816 | type: ...
   rfl
 
 /-
@@ -485,8 +652,9 @@ Lean.Elab.Tactic.evalTactic (← `(tactic| try rfl))
 回答：使用 `Lean.Meta.isExprDefEq <expr-1> <expr-2>`。
 -/
 
+/-- info: Lean.Meta.isExprDefEq (t s : Lean.Expr) : Lean.MetaM Bool -/
+#guard_msgs in --#
 #check Lean.Meta.isExprDefEq
--- Lean.Meta.isExprDefEq : Lean.Expr → Lean.Expr → Lean.MetaM Bool
 
 /-
 **问题：如何从一个策略中抛出错误？**
@@ -499,9 +667,15 @@ elab "faq_throw_error" : tactic =>
     let goal ← Lean.Elab.Tactic.getMainGoal
     Lean.Meta.throwTacticEx `faq_throw_error goal "throwing an error at the current goal"
 
-#check_failure (by faq_throw_error : (b : Bool) → b = true)
--- tactic 'faq_throw_error' failed, throwing an error at the current goal
--- ⊢ ∀ (b : Bool), b = true
+/--
+error: Tactic `faq_throw_error` failed: throwing an error at the current goal
+
+b : Bool
+⊢ b = true
+-/
+#guard_msgs in --#
+example (b : Bool) : b = true := by
+  faq_throw_error
 
 /-!
 **问题：`Lean.Elab.Tactic.*` 和 `Lean.Meta.Tactic.*` 有什么区别？**

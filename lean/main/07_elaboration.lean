@@ -51,13 +51,15 @@ import Lean
 
 open Lean Elab Command Term Meta
 
-syntax (name := mycommand1) "#mycommand1" : command -- 声明语法
+syntax (name := mycommand1) "#mycommand1" : command -- declare the syntax
 
 @[command_elab mycommand1]
-def mycommand1Impl : CommandElab := fun stx => do -- 声明并注册详译器
+def mycommand1Impl : CommandElab := fun _stx => do -- declare and register the elaborator
   logInfo "Hello World"
 
-#mycommand1 -- Hello World
+/-- info: Hello World -/
+#guard_msgs in --#
+#mycommand1
 
 /-!
 你可能认为这有点模板化，Lean 的开发者们也这么认为，所以他们为此添加了一个宏！
@@ -65,16 +67,20 @@ def mycommand1Impl : CommandElab := fun stx => do -- 声明并注册详译器
 elab "#mycommand2" : command =>
   logInfo "Hello World"
 
-#mycommand2 -- Hello World
+/-- info: Hello World -/
+#guard_msgs in --#
+#mycommand2
 
 /-!
 注意，由于命令详译支持为相同语法注册多个详译器，我们实际上可以在需要时重载语法。
 -/
 @[command_elab mycommand1]
-def myNewImpl : CommandElab := fun stx => do
+def myNewImpl : CommandElab := fun _stx => do
   logInfo "new!"
 
-#mycommand1 -- new!
+/-- info: new! -/
+#guard_msgs in --#
+#mycommand1
 
 /-!
 此外，也可以仅重载部分语法，在我们希望默认处理器处理的情况下抛出 `unsupportedSyntaxException`，或者让 `elab` 命令处理它。
@@ -83,7 +89,6 @@ def myNewImpl : CommandElab := fun stx => do
 /-
 在以下示例中，我们并没有扩展原始的 `#check` 语法，而是为这个特定的语法结构添加了一个新的 `SyntaxKind`。不过，从用户的角度来看，效果基本相同。
 -/
-
 elab "#check" "mycheck" : command => do
   logInfo "Got ya!"
 
@@ -96,9 +101,17 @@ elab "#check" "mycheck" : command => do
   else
     throwUnsupportedSyntax
 
-#check mycheck -- Got ya!
-#check "Hello" -- Specially elaborated string literal!: Hello : String
-#check Nat.add -- Nat.add : Nat → Nat → Nat
+/-- info: Got ya! -/
+#guard_msgs in --#
+#check mycheck
+
+/-- info: Specially elaborated string literal!: Hello : String -/
+#guard_msgs in --#
+#check "Hello"
+
+/-- info: Nat.add : Nat → Nat → Nat -/
+#guard_msgs in --#
+#check Nat.add
 
 /-!
 ### 项目示例
@@ -110,20 +123,37 @@ elab "#check" "mycheck" : command => do
 elab "#findCElab " c:command : command => do
   let macroRes ← liftMacroM <| expandMacroImpl? (←getEnv) c
   match macroRes with
-  | some (name, _) => logInfo s!"下一步是一个宏: {name.toString}"
+  | some (name, _) => logInfo s!"Next step is a macro: {name.toString}"
   | none =>
     let kind := c.raw.getKind
     let elabs := commandElabAttribute.getEntries (←getEnv) kind
     match elabs with
-    | [] => logInfo s!"没有详译器可以处理你的语法"
-    | _ => logInfo s!"你的语法也许可以被以下详译器处理: {elabs.map (fun el => el.declName.toString)}"
+    | [] => logInfo s!"There is no elaborators for your syntax, looks like its bad :("
+    | _ => logInfo s!"Your syntax may be elaborated by: {elabs.map (fun el => el.declName.toString)}"
 
-#findCElab def lala := 12 -- 你的语法也许可以被以下详译器处理:  [Lean.Elab.Command.elabDeclaration]
-#findCElab abbrev lolo := 12 -- 你的语法也许可以被以下详译器处理:  [Lean.Elab.Command.elabDeclaration]
-#findCElab #check foo -- 甚至你自己的语法！: 你的语法也许可以被以下详译器处理:  [mySpecialCheck, Lean.Elab.Command.elabCheck]
-#findCElab open Hi -- 你的语法也许可以被以下详译器处理:  [Lean.Elab.Command.elabOpen]
-#findCElab namespace Foo -- 你的语法也许可以被以下详译器处理:  [Lean.Elab.Command.elabNamespace]
-#findCElab #findCElab open Bar -- 甚至它自己！: 你的语法也许可以被以下详译器处理:  [«_aux_lean_elaboration___elabRules_command#findCElab__1»]
+/-- info: Your syntax may be elaborated by: [Lean.Elab.Command.elabDeclaration] -/
+#guard_msgs in --#
+#findCElab def lala := 12
+
+/-- info: Your syntax may be elaborated by: [Lean.Elab.Command.elabDeclaration] -/
+#guard_msgs in --#
+#findCElab abbrev lolo := 12
+
+/-- info: Your syntax may be elaborated by: [mySpecialCheck, Lean.Elab.Command.elabCheck] -/
+#guard_msgs in --#
+#findCElab #check foo
+
+/-- info: Your syntax may be elaborated by: [Lean.Elab.Command.elabOpen] -/
+#guard_msgs in --#
+#findCElab open Hi
+
+/-- info: Your syntax may be elaborated by: [Lean.Elab.Command.elabNamespace] -/
+#guard_msgs in --#
+#findCElab namespace Foo
+
+/-- info: Your syntax may be elaborated by: [«_aux_main_07_elaboration___elabRules_command#findCElab__1»] -/
+#guard_msgs in --#
+#findCElab #findCElab open Bar
 
 /-!
 TODO：也许我们还应该添加一个小型项目来演示非 `#` 风格的命令，即声明类命令，尽管目前没有想到什么。
@@ -161,7 +191,15 @@ TODO：定义一个 `conjecture` 声明，类似于 `lemma/theorem`，不同之�
 一旦创建了这样的合成元变量，下一个更高层级的项详译器将继续执行。在某些时刻，延迟的元变量的执行将由项详译器恢复，希望它现在能够完成其执行。我们可以通过以下示例来观察它的运行：
 -/
 
-#check set_option trace.Elab.postpone true in List.foldr .add 0 [1,2,3] -- [Elab.postpone] .add : ?m.5695 → ?m.5696 → ?m.5696
+/--
+info: List.foldr Nat.add 0 [1, 2, 3] : Nat
+---
+trace: [Elab.postpone] .add : ?m.1 → ?m.2 → ?m.2
+-/
+#guard_msgs in --#
+#check
+  set_option trace.Elab.postpone true in
+  List.foldr .add 0 [1, 2, 3]
 
 /-!
 这里发生的事情是，函数应用的详译器从 `List.foldr` 开始展开。`List.foldr` 是一个通用函数，因此它为隐式类型参数创建了元变量。然后，它尝试详译第一个参数 `.add`。
@@ -173,9 +211,19 @@ TODO：定义一个 `conjecture` 声明，类似于 `lemma/theorem`，不同之�
 我们也可以轻松引发无法正常工作的情况。例如：
 -/
 
-#check_failure set_option trace.Elab.postpone true in List.foldr .add
--- [Elab.postpone] .add : ?m.5808 → ?m.5809 → ?m.5809
--- 无效的点号标识符表示法，预期类型不符合形式 (... → C ...) 其中 C 是一个常量 ?m.5808 → ?m.5809 → ?m.5809
+/--
+info: Invalid dotted identifier notation: The expected type of `.add`
+  ?m.1 → ?m.2 → ?m.2
+is not of the form `C ...` or `... → C ...` where C is a constant
+---
+info: List.foldr sorry : ?m.2 → List ?m.1 → ?m.2
+---
+trace: [Elab.postpone] .add : ?m.1 → ?m.2 → ?m.2
+-/
+#guard_msgs in --#
+#check_failure
+  set_option trace.Elab.postpone true in
+  List.foldr .add
 
 /-!
 在这种情况下，`.add` 首先推迟了执行，随后再次被调用，但没有足够的信息完成详译，因此失败了。
@@ -190,16 +238,16 @@ syntax (name := myterm1) "myterm_1" : term
 def mytermValues := [1, 2]
 
 @[term_elab myterm1]
-def myTerm1Impl : TermElab := fun stx type? => do
-  mkAppM ``List.get! #[.const ``mytermValues [], mkNatLit 0] -- `MetaM` code
+def myTerm1Impl : TermElab := fun _stx _type? => do
+  mkAppM ``getElem! #[.const ``mytermValues [], mkNatLit 0] -- `MetaM` code
 
-#eval myterm_1 -- 1
+#guard myterm_1 == 1
 
--- 用 `elab` 亦可
+-- Also works with `elab`
 elab "myterm_2" : term => do
-  mkAppM ``List.get! #[.const ``mytermValues [], mkNatLit 1] -- `MetaM` code
+  mkAppM ``getElem! #[.const ``mytermValues [], mkNatLit 1] -- `MetaM` code
 
-#eval myterm_2 -- 2
+#guard myterm_2 == 2
 
 /-!
 ### 项目示例
@@ -207,7 +255,7 @@ elab "myterm_2" : term => do
 作为本章的最终小型项目，我们将重现 Lean 中最常用的语法糖之一，即 `⟨a, b, c⟩` 表示法，用作单构造器类型的简写：
 -/
 
--- 使用稍微不同的表示法，以避免歧义
+-- slightly different notation so no ambiguity happens
 syntax (name := myanon) "⟨⟨" term,* "⟩⟩" : term
 
 def getCtors (typ : Name) : MetaM (List Name) := do
@@ -219,13 +267,15 @@ def getCtors (typ : Name) : MetaM (List Name) := do
 
 @[term_elab myanon]
 def myanonImpl : TermElab := fun stx typ? => do
-  -- 如果类型未知或是元变量，尝试推迟执行。
-  -- 元变量被诸如函数详译器等用来填充隐式参数的值，
-  -- 当它们尚未获得足够的信息来确定这些值时。
-  -- 项详译器只能推迟执行一次，以避免陷入无限循环。
-  -- 因此，我们只尝试推迟执行，否则可能会导致错误。
+  -- Attempt to postpone execution if the type is not known or is a metavariable.
+  -- Metavariables are used by things like the function elaborator to fill
+  -- out the values of implicit parameters when they haven't gained enough
+  -- information to figure them out yet.
+  -- Term elaborators can only postpone execution once, so the elaborator
+  -- doesn't end up in an infinite loop. Hence, we only try to postpone it,
+  -- otherwise we may cause an error.
   tryPostponeIfNoneOrMVar typ?
-  -- 如果推迟后还没有找到类型，则报错
+  -- If we haven't found the type after postponing just error
   let some typ := typ? | throwError "expected type must be known"
   if typ.isMVar then
     throwError "expected type must be known"
@@ -235,10 +285,21 @@ def myanonImpl : TermElab := fun stx typ? => do
   let stx ← `($(mkIdent ctor) $args*) -- syntax quotations
   elabTerm stx typ -- call term elaboration recursively
 
-#check (⟨⟨1, sorry⟩⟩ : Fin 12) -- { val := 1, isLt := (_ : 1 < 12) } : Fin 12
-#check_failure ⟨⟨1, sorry⟩⟩ -- expected type must be known
-#check_failure (⟨⟨0⟩⟩ : Nat) -- type doesn't have exactly one constructor
-#check_failure (⟨⟨⟩⟩ : Nat → Nat) -- type is not of the expected form: Nat -> Nat
+/-- info: ⟨1, ⋯⟩ : Fin 12 -/
+#guard_msgs in --#
+#check (⟨⟨1, sorry⟩⟩ : Fin 12)
+
+/-- info: expected type must be known -/
+#guard_msgs in --#
+#check_failure ⟨⟨1, sorry⟩⟩
+
+/-- info: type doesn't have exactly one constructor -/
+#guard_msgs in --#
+#check_failure (⟨⟨0⟩⟩ : Nat)
+
+/-- info: type is not of the expected form: Nat -> Nat -/
+#guard_msgs in --#
+#check_failure (⟨⟨⟩⟩ : Nat → Nat)
 
 /-!
 最后， 我们可以通过使用 `elab` 语法的额外语法糖来缩短推迟操作：
@@ -246,7 +307,9 @@ As a final note, we can shorten the postponing act by using an additional
 syntax sugar of the `elab` syntax instead:
 -/
 
--- 这个 `t` 语法将有效地执行 `myanonImpl` 的前两行
+set_option warn.sorry false in --#
+
+-- This `t` syntax will effectively perform the first two lines of `myanonImpl`
 elab "⟨⟨" args:term,* "⟩⟩" : term <= t => do
   sorry
 

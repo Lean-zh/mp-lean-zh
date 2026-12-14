@@ -51,19 +51,17 @@ Lean 的一个很酷且方便的地方是，它允许我们用日常在对象层
 
 通常，人们希望引入新的符号，例如更适合数学（的某分支）的符号。例如，在数学中，人们会将给一个自然数加 `2` 的函数写为 `x : Nat ↦ x + 2` 或简单地写为 `x ↦ x + 2` ，如果可以推断出定义域是自然数。相应的 Lean 定义 `fun x : Nat => x + 2` 和 `fun x => x + 2` 使用 `=>`，这在数学中表示**蕴涵**，因此可能会让一些人感到困惑。
 -/
-
 import Lean
 
 macro x:ident ":" t:term " ↦ " y:term : term => do
   `(fun $x : $t => $y)
 
-#eval (x : Nat ↦ x + 2) 2 -- 4
+#guard (x : Nat ↦ x + 2) 2 = 4
 
 macro x:ident " ↦ " y:term : term => do
   `(fun $x  => $y)
 
-#eval (x ↦  x + 2) 2 -- 4
-
+#guard (x ↦  x + 2) 2 = 4
 /-!
 
 ### 构建指令
@@ -74,7 +72,6 @@ macro x:ident " ↦ " y:term : term => do
 
 代码是：
 -/
-
 elab "#assertType " termStx:term " : " typeStx:term : command =>
   open Lean Lean.Elab Command Term in
   liftTermElabM
@@ -93,12 +90,12 @@ elab "#assertType " termStx:term " : " typeStx:term : command =>
 set_option pp.mvars false in
 
 /--
-error: type mismatch
+error: Type mismatch
   []
 has type
-  List ?_ : Type _
+  List ?_
 but is expected to have type
-  Nat : Type
+  Nat
 -/
 #guard_msgs (error) in --#
 #assertType [] : Nat
@@ -123,8 +120,8 @@ but is expected to have type
 inductive Arith : Type where
   | add : Arith → Arith → Arith -- e + f
   | mul : Arith → Arith → Arith -- e * f
-  | nat : Nat → Arith           -- 常量
-  | var : String → Arith        -- 变量
+  | nat : Nat → Arith           -- constant
+  | var : String → Arith        -- variable
 
 /-!
 现在我们声明一个语法类别（declare syntax category）来描述我们将要解析的文法。我们通过为 `+` 语法赋予比 `*` 语法更低的优先级权重来控制 `+` 和 `*` 的优先级，这表明乘法比加法绑定得更紧密（数字越高，绑定越紧密）。
@@ -135,12 +132,12 @@ syntax num                        : arith -- nat for Arith.nat
 syntax str                        : arith -- strings for Arith.var
 syntax:50 arith:50 " + " arith:51 : arith -- Arith.add
 syntax:60 arith:60 " * " arith:61 : arith -- Arith.mul
-syntax " ( " arith " ) "          : arith -- 带括号表达式
+syntax " ( " arith " ) "          : arith -- bracketed expressions
 
--- 将 arith 翻译为 term 的辅助符号
+-- Auxiliary notation for translating `arith` into `term`
 syntax " ⟪ " arith " ⟫ " : term
 
--- 我们的宏规则执行「显然的」翻译：
+-- Our macro rules perform the "obvious" translation:
 macro_rules
   | `(⟪ $s:str ⟫)              => `(Arith.var $s)
   | `(⟪ $num:num ⟫)            => `(Arith.nat $num)
@@ -148,23 +145,31 @@ macro_rules
   | `(⟪ $x:arith * $y:arith ⟫) => `(Arith.mul ⟪ $x ⟫ ⟪ $y ⟫)
   | `(⟪ ( $x ) ⟫)              => `( ⟪ $x ⟫ )
 
+set_option pp.fieldNotation false
+
+/-- info: Arith.mul (Arith.var "x") (Arith.var "y") : Arith -/
+#guard_msgs in --#
 #check ⟪ "x" * "y" ⟫
--- Arith.mul (Arith.var "x") (Arith.var "y") : Arith
 
+/-- info: Arith.add (Arith.var "x") (Arith.var "y") : Arith -/
+#guard_msgs in --#
 #check ⟪ "x" + "y" ⟫
--- Arith.add (Arith.var "x") (Arith.var "y") : Arith
 
+/-- info: Arith.add (Arith.var "x") (Arith.nat 20) : Arith -/
+#guard_msgs in --#
 #check ⟪ "x" + 20 ⟫
--- Arith.add (Arith.var "x") (Arith.nat 20) : Arith
 
-#check ⟪ "x" + "y" * "z" ⟫ -- 优先级
--- Arith.add (Arith.var "x") (Arith.mul (Arith.var "y") (Arith.var "z")) : Arith
+/-- info: Arith.add (Arith.var "x") (Arith.mul (Arith.var "y") (Arith.var "z")) : Arith -/
+#guard_msgs in --#
+#check ⟪ "x" + "y" * "z" ⟫ -- precedence
 
-#check ⟪ "x" * "y" + "z" ⟫ -- 优先级
--- Arith.add (Arith.mul (Arith.var "x") (Arith.var "y")) (Arith.var "z") : Arith
+/-- info: Arith.add (Arith.mul (Arith.var "x") (Arith.var "y")) (Arith.var "z") : Arith -/
+#guard_msgs in --#
+#check ⟪ "x" * "y" + "z" ⟫ -- precedence
 
-#check ⟪ ("x" + "y") * "z" ⟫ -- 括号
--- Arith.mul (Arith.add (Arith.var "x") (Arith.var "y")) (Arith.var "z")
+/-- info: Arith.mul (Arith.add (Arith.var "x") (Arith.var "y")) (Arith.var "z") : Arith -/
+#guard_msgs in --#
+#check ⟪ ("x" + "y") * "z" ⟫ -- brackets
 
 /-!
 
@@ -192,8 +197,12 @@ elab "suppose " n:ident " : " t:term : tactic => do
 
 example : 0 + a = a := by
   suppose add_comm : 0 + a = a + 0
-  rw [add_comm]; rfl     -- 证明主目标
-  rw [Nat.zero_add]; rfl -- 证明 `add_comm`
+  focus
+    -- closes the initial main goal
+    rw [add_comm]; rfl
+  case add_comm =>
+    -- proves `add_comm`
+    rw [Nat.zero_add]; rfl
 
 /-!
 我们首先将主要目标存储在 `mvarId` 中，并将其用作 `withMVarContext` 的参数，以确保我们的详译能够适用于依赖于语境中其他变量的类型。

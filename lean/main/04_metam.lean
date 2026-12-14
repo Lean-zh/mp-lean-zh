@@ -11,13 +11,8 @@ Lean 4 元编程 API 围绕着一系列单子（Monad）组织起来。主要有
 这些单子相互扩展，因此 `MetaM` 操作也可以访问环境，而 `TermElabM` 计算可以使用元变量。还有其他单子不能很好地适应这个层次结构，例如`CommandElabM` 扩展了 `MetaM`，但与 `TermElabM` 没有扩展或被扩展的关系。
 
 本章演示了 `MetaM` 单子中的许多有用操作。`MetaM` 特别重要，因为它允许我们为每个表达式赋予意义：环境（来自 `CoreM`）为 `Nat.zero` 或 `List.map` 等常量赋予意义，而元变量的语境为元变量和局部假设赋予意义。
--/
 
-import Lean
 
-open Lean Lean.Expr Lean.Meta
-
-/-!
 ## 元变量
 
 ### 概述
@@ -116,7 +111,7 @@ mkFreshExprMVar (type? : Option Expr) (kind := MetavarKind.natural)
 其参数为：
 
 - `type?`：新元变量的目标类型。如果为 `none`，目标类型为 `Sort ?u`，其中 `?u` 是一个宇宙层级元变量（这是一个特殊的元变量类别，用于宇宙层级，与我们一直称为「元变量」的表达式元变量不同）。
-- `kind`：元变量的种类。参见[元变量种类](#metavariable-kinds)（通常默认值是正确的）。
+- `kind`：元变量的种类。参见[定义等价](#定义等价)（通常默认值是正确的）。
 - `userName`：新元变量的用户可见名称。这是当元变量出现在目标中时会显示的名称。与 `MVarId` 不同，这个名称不需要唯一。
 
 返回的 `Expr` 始终是一个元变量。我们可以使用 `Lean.Expr.mvarId!` 来提取唯一的 `MVarId`。（可以说，`mkFreshExprMVar` 应该只返回 `MVarId`。）
@@ -150,53 +145,60 @@ instantiateMVars : Expr → MetaM Expr
 在我们继续之前，这里有一个合成示例，展示了基本的元变量操作的使用。更自然的示例出现在接下来的部分中。
 -/
 
+/--
+info: Initially, all metavariables are unassigned:
+  meta1: ?mvar1
+  meta2: ?mvar2
+  meta3: ?mvar3
+After assigning mvar1:
+  meta1: ?mvar3 ?mvar2
+  meta2: ?mvar2
+  meta3: ?mvar3
+After assigning mvar2:
+  meta1: ?mvar3 Nat.zero
+  meta2: Nat.zero
+  meta3: ?mvar3
+After assigning mvar3:
+  meta1: Nat.zero.succ
+  meta2: Nat.zero
+  meta3: Nat.succ
+-/
+#guard_msgs in --#
 #eval show MetaM Unit from do
-  -- 创建两个新元变量，类型为 `Nat`
+  -- Create two fresh metavariables of type `Nat`.
   let mvar1 ← mkFreshExprMVar (Expr.const ``Nat []) (userName := `mvar1)
   let mvar2 ← mkFreshExprMVar (Expr.const ``Nat []) (userName := `mvar2)
-  -- 创建一个新元变量，类型为 `Nat → Nat`。`mkArrow` 函数创建了函数类型。
+  -- Create a fresh metavariable of type `Nat → Nat`. The `mkArrow` function
+  -- creates a function type.
   let mvar3 ← mkFreshExprMVar (← mkArrow (.const ``Nat []) (.const ``Nat []))
     (userName := `mvar3)
 
-  -- 定义一个辅助函数来打印这些元变量。
+  -- Define a helper function that prints each metavariable.
   let printMVars : MetaM Unit := do
-    IO.println s!"  meta1: {← instantiateMVars mvar1}"
-    IO.println s!"  meta2: {← instantiateMVars mvar2}"
-    IO.println s!"  meta3: {← instantiateMVars mvar3}"
+    let var1 ← instantiateMVars mvar1
+    let var2 ← instantiateMVars mvar2
+    let var3 ← instantiateMVars mvar3
+    IO.println s!"  meta1: {← ppExpr var1}"
+    IO.println s!"  meta2: {← ppExpr var2}"
+    IO.println s!"  meta3: {← ppExpr var3}"
 
-  IO.println "最初，所有的元变量都没被赋值："
+  IO.println "Initially, all metavariables are unassigned:"
   printMVars
 
-  -- 赋值 `mvar1 : Nat := ?mvar3 ?mvar2`.
+  -- Assign `mvar1 : Nat := ?mvar3 ?mvar2`.
   mvar1.mvarId!.assign (.app mvar3 mvar2)
-  IO.println "赋值mvar1之后："
+  IO.println "After assigning mvar1:"
   printMVars
 
-  -- 赋值 `mvar2 : Nat := 0`.
+  -- Assign `mvar2 : Nat := 0`.
   mvar2.mvarId!.assign (.const ``Nat.zero [])
-  IO.println "赋值mvar2之后："
+  IO.println "After assigning mvar2:"
   printMVars
 
-  -- 赋值 `mvar3 : Nat → Nat := Nat.succ`.
+  -- Assign `mvar3 : Nat → Nat := Nat.succ`.
   mvar3.mvarId!.assign (.const ``Nat.succ [])
-  IO.println "赋值mvar3之后："
+  IO.println "After assigning mvar3:"
   printMVars
--- 最初，所有的元变量都没被赋值：
---   meta1: ?_uniq.1
---   meta2: ?_uniq.2
---   meta3: ?_uniq.3
--- 赋值mvar1之后：
---   meta1: ?_uniq.3 ?_uniq.2
---   meta2: ?_uniq.2
---   meta3: ?_uniq.3
--- 赋值mvar2之后：
---   meta1: ?_uniq.3 Nat.zero
---   meta2: Nat.zero
---   meta3: ?_uniq.3
--- 赋值mvar3之后：
---   meta1: Nat.succ Nat.zero
---   meta2: Nat.zero
---   meta3: Nat.succ
 
 /-!
 ### 局部语境
@@ -255,24 +257,25 @@ for ldecl in ← getLCtx do
 -/
 
 def myAssumption (mvarId : MVarId) : MetaM Bool := do
-  -- 检查 `mvarId` 是否尚未被赋值。
+  -- Check that `mvarId` is not already assigned.
   mvarId.checkNotAssigned `myAssumption
-  -- 使用 `mvarId` 的局部语境。
+  -- Use the local context of `mvarId`.
   mvarId.withContext do
-    -- 目标 target 是 `mvarId` 的类型。
+    -- The target is the type of `mvarId`.
     let target ← mvarId.getType
-    -- 对局部语境中的每个假设：
+    -- For each hypothesis in the local context:
     for ldecl in ← getLCtx do
-      -- 如果假设是「实现细节」，那么跳过。
+      -- If the hypothesis is an implementation detail, skip it.
       if ldecl.isImplementationDetail then
         continue
-      -- 如果假设的类型定义等价于目标类型，那么：
+      -- If the type of the hypothesis is definitionally equal to the target
+      -- type:
       if ← isDefEq ldecl.type target then
-        -- 使用局部假设来证明目标。
+        -- Use the local hypothesis to prove the goal.
         mvarId.assign ldecl.toExpr
-        -- 停止并返回 true。
+        -- Stop and return true.
         return true
-    -- 如果没找到任何合适的假设，返回false。
+    -- If we have not found any suitable local hypothesis, return false.
     return false
 
 /-
@@ -324,11 +327,13 @@ reduce (e : Expr) (explicitOnly skipTypes skipProofs := true) : MetaM Expr
 
 def someNumber : Nat := (· + 2) $ 3
 
+/-- info: Lean.Expr.const `someNumber [] -/
+#guard_msgs in --#
 #eval Expr.const ``someNumber []
--- Lean.Expr.const `someNumber []
 
+/-- info: Lean.Expr.lit (Lean.Literal.natVal 5) -/
+#guard_msgs in --#
 #eval reduce (Expr.const ``someNumber [])
--- Lean.Expr.lit (Lean.Literal.natVal 5)
 
 /-!
 顺便说一下，这表明类型为 `Nat` 的项的标准式并不总是 `Nat` 构造函数的应用，它也可以是一个字面量。此外，注意 `#eval` 不仅可以用于计算项，还可以用于执行 `MetaM` 程序。
@@ -338,71 +343,100 @@ def someNumber : Nat := (· + 2) $ 3
 `#reduce` 命令本质上就是 `reduce` 的一个应用：
 -/
 
+/-- info: 5 -/
+#guard_msgs in --#
 #reduce someNumber
--- 5
 
 /-!
 ### 透明度
 
 Lean 4 元编程中的一个复杂但重要的细节是，任何给定的表达式都不只有一个标准式，而是根据给定的**透明度（transparency）**来确定其标准式。
 
-透明度是 `Lean.Meta.TransparencyMode` 的一个枚举值，具有四个选项：`reducible`、`instances`、`default` 和 `all`。任何 `MetaM` 计算都可以访问一个环境透明度模式，使用 `Lean.Meta.getTransparency` 获取。
-
-当前的透明度决定了在标准化过程中（如通过 `reduce`）哪些常量会被展开。（展开常量是指用其定义替换常量本身。）这四个设置逐步展开更多的常量：
-
-- `reducible`：只展开带有 `@[reducible]` 属性的常量。注意，`abbrev` 是 `@[reducible] def` 的简写。
-- `instances`：展开可归约 `reducible` 常量以及带有 `@[instance]` 属性的常量。同样，`instance` 命令是 `@[instance] def` 的简写。
-- `default`：展开所有常量，除了那些被标记为 `@[irreducible]` 的常量。
-- `all`：展开所有常量，即使是那些被标记为 `@[irreducible]` 的常量。
-
-环境透明度通常为 `default`。要以特定透明度执行操作，使用 `Lean.Meta.withTransparency`。也有一些特定透明度的简写，例如 `Lean.Meta.withReducible`。
-
-将所有内容结合在一起看一个示例（我们使用 `Lean.Meta.ppExpr` 来美观打印表达式）：
+透明度由枚举类型 `Lean.Meta.TransparencyMode` 表示，共有六种取值：
 -/
 
-def traceConstWithTransparency (md : TransparencyMode) (c : Name) :
-    MetaM Format := do
-  ppExpr (← withTransparency md $ reduce (.const c []))
+/--
+info: inductive Lean.Meta.TransparencyMode : Type
+number of parameters: 0
+constructors:
+Lean.Meta.TransparencyMode.all : TransparencyMode
+Lean.Meta.TransparencyMode.default : TransparencyMode
+Lean.Meta.TransparencyMode.reducible : TransparencyMode
+Lean.Meta.TransparencyMode.instances : TransparencyMode
+Lean.Meta.TransparencyMode.none : TransparencyMode
+Lean.Meta.TransparencyMode.implicit : TransparencyMode
+-/
+#guard_msgs in --#
+#print TransparencyMode
 
-@[irreducible] def irreducibleDef : Nat      := 1
-def                defaultDef     : Nat      := irreducibleDef + 1
-abbrev             reducibleDef   : Nat      := defaultDef + 1
+/-
+在任何 `MetaM` 计算中，都可以用 `Lean.Meta.getTransparency` 获取当前的透明度。透明度决定了归约时允许展开哪些常量，即何时可以用常量的定义替换它。六种模式按允许展开的范围从小到大排列如下：
 
-/-!
-我们从 `reducible` 透明度开始，它只展开 `reducibleDef`:
+`none < reducible < instances < implicit < default < all`
+
+每一级都允许前一级的所有展开，并遵循以下规则：
+
+- `none`：不展开常量。
+- `reducible`：展开带有 `@[reducible]` 的常量。`abbrev` 是 `@[reducible] def` 的简写。
+- `instances`：还会展开带有 `@[instance_reducible]` 的常量。`instance` 命令会自动为类型类实例设置这一属性。
+- `implicit`：还会展开带有 `@[implicit_reducible]` 的常量。检查隐式参数和实例隐式参数时会用到这一模式。
+- `default`：展开除带有 `@[irreducible]` 的常量以外的所有常量。
+- `all`：展开所有常量，包括带有 `@[irreducible]` 的常量。
+
+通常使用 `default`。可以用 `Lean.Meta.withTransparency` 临时指定透明度，也可以使用 `Lean.Meta.withReducible` 等简写。下面用 `Lean.Meta.ppExpr` 打印表达式，先从只展开 `reducibleDef` 的 `reducible` 模式开始：
 -/
 
+/-- info: defaultDef + 1 -/
+#guard_msgs in --#
 #eval traceConstWithTransparency .reducible ``reducibleDef
--- defaultDef + 1
 
 /-!
 如果我们重复上述命令，并让 Lean 打印出隐式参数，我们可以看到 `+` 符号实际上是 `hAdd` 函数的应用，而该函数是 `HAdd` 类型类的一个成员：
 -/
 
 set_option pp.explicit true in
+
+/--
+info: @HAdd.hAdd Nat Nat Nat (@instHAdd Nat instAddNat) defaultDef (@OfNat.ofNat Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))
+-/
+#guard_msgs in --#
 #eval traceConstWithTransparency .reducible ``reducibleDef
--- @HAdd.hAdd Nat Nat Nat (@instHAdd Nat instAddNat) defaultDef 1
 
 /-!
-当我们使用 `instances` 透明度进行归约时，这个应用被展开并替换为 `Nat.add`：
+在 `instances` 模式下，Lean 会展开实现 `+` 的类型类实例。由于 `Nat.add` 本身也带有 `@[instance_reducible]`，它也会展开：
 -/
 
+set_option pp.fieldNotation false in
+
+/-- info: Nat.succ defaultDef -/
+#guard_msgs in --#
 #eval traceConstWithTransparency .instances ``reducibleDef
--- Nat.add defaultDef 1
+
+-- Note: `Nat.add` is tagged with `[instance_reducible]`
+/--
+info: @[instance_reducible] protected def Nat.add : Nat → Nat → Nat :=
+fun x x_1 => Nat.brecOn (motive := fun x => Nat → Nat) x_1 Nat.add._f x
+-/
+#guard_msgs in --#
+#print Nat.add
 
 /-!
-使用 `default` 透明度时，`Nat.add` 也会被展开：
+在 `default` 模式下，未加标记的 `defaultDef` 也会展开，而 `irreducibleDef` 仍然不透明：
 -/
 
+set_option pp.fieldNotation false in
+
+/-- info: Nat.succ (Nat.succ irreducibleDef) -/
+#guard_msgs in --#
 #eval traceConstWithTransparency .default ``reducibleDef
--- Nat.succ (Nat.succ irreducibleDef)
 
 /-!
 使用 `TransparencyMode.all` 时，我们最终能够展开 `irreducibleDef`：
 -/
 
+/-- info: 3 -/
+#guard_msgs in --#
 #eval traceConstWithTransparency .all ``reducibleDef
--- 3
 
 /-!
 `#eval` 命令展示了同一个术语 `reducibleDef` 可以在每种透明度下具有不同的标准式。
@@ -435,50 +469,59 @@ def whnf' (e : TermElabM Syntax) : TermElabM Format := do
 构造子的应用处于 WHNF（某些数字类型除外）：
 -/
 
+/-- info: [1] -/
+#guard_msgs in --#
 #eval whnf' `(List.cons 1 [])
--- [1]
 
 /-!
 WHNF 中应用的**参数**本身可能是 WHNF，也可能不是：
 -/
 
+/-- info: [1 + 1] -/
+#guard_msgs in --#
 #eval whnf' `(List.cons (1 + 1) [])
--- [1 + 1]
 
 /-!
 如果当前透明度不允许我们展开常量，那么常量的应用处于 WHNF：
 -/
 
+set_option pp.fieldNotation false in
+
+/-- info: List.append [1] [2] -/
+#guard_msgs in --#
 #eval withTransparency .reducible $ whnf' `(List.append [1] [2])
--- List.append [1] [2]
 
 /-!
 Lambda 表达式处于 WHNF：
 -/
 
-#eval whnf' `(λ x : Nat => x)
--- fun x => x
+/-- info: fun x => x -/
+#guard_msgs in --#
+#eval whnf' `(fun x : Nat => x)
 
 /-!
 全称量词（Foralls）处于 WHNF：
 -/
 
+/-- info: ∀ (x : Nat), x > 0 -/
+#guard_msgs in --#
 #eval whnf' `(∀ x, x > 0)
--- ∀ (x : Nat), x > 0
 
 /-!
 类型处于 WHNF：
 -/
 
+/-- info: Type 3 -/
+#guard_msgs in --#
 #eval whnf' `(Type 3)
--- Type 3
 
 /-!
 字面量处于 WHNF：
 -/
 
+/-- info: 15 -/
+#guard_msgs in --#
 #eval whnf' `((15 : Nat))
--- 15
 
 /-!
 以下是一些处于 WHNF（弱头归一形式）的表达式，这些表达式测试起来有些棘手：
@@ -493,22 +536,27 @@ h 0 1   -- 假设 `h` 是一个局部假设，它处于 WHNF。
 如果当前透明度允许我们展开常量，那么常量的应用不处于 WHNF：
 -/
 
+set_option pp.fieldNotation false in
+
+/-- info: fun x => 1 :: List.append [] x -/
+#guard_msgs in --#
 #eval whnf' `(List.append [1])
--- fun x => 1 :: List.append [] x
 
 /-!
 Lambda 表达式的应用不处于 WHNF：
 -/
 
-#eval whnf' `((λ x y : Nat => x + y) 1)
--- `fun y => 1 + y`
+/-- info: fun y => 1 + y -/
+#guard_msgs in --#
+#eval whnf' `((fun x y : Nat => x + y) 1)
 
 /-!
 `let` 绑定不处于 WHNF：
 -/
 
+/-- info: 1 -/
+#guard_msgs in --#
 #eval whnf' `(let x : Nat := 1; x)
--- 1
 
 /-!
 再次来看一些棘手的例子：
@@ -573,14 +621,8 @@ isDefEq : Expr → Expr → MetaM Bool
 
 当我们编写常规的 Lean 代码时，Lean 会帮助我们推断许多隐式参数和宇宙级别。如果不这样做，我们的代码将显得相当冗长：
 -/
-
-def appendAppend (xs ys : List α) := (xs.append ys).append xs
-
-set_option pp.all true in
-set_option pp.explicit true in
+#guard_msgs in --#
 #print appendAppend
--- def appendAppend.{u_1} : {α : Type u_1} → List.{u_1} α → List.{u_1} α → List.{u_1} α :=
--- fun {α : Type u_1} (xs ys : List.{u_1} α) => @List.append.{u_1} α (@List.append.{u_1} α xs ys) xs
 
 /-!
 `.{u_1}` 后缀是宇宙级别，必须为每个多态常量提供。当然，类型 `α` 也会被传递到各处。
@@ -619,16 +661,20 @@ mkAppOptM : Name → Array (Option Expr) → MetaM Expr
 与 `mkAppM` 总是推断隐式和实例参数并且要求我们提供显式参数不同，`mkAppOptM` 让我们可以自由选择提供哪些参数以及推断哪些参数。例如，我们可以显式地提供实例，在下面的示例中，我们用它来提供一个非标准的 `Ord` 实例。
 -/
 
+@[instance_reducible]
 def revOrd : Ord Nat where
   compare x y := compare y x
 
 def ordExpr : MetaM Expr := do
   mkAppOptM ``compare #[none, Expr.const ``revOrd [], mkNatLit 0, mkNatLit 1]
 
+/--
+info: Ord.compare.{0} Nat revOrd
+  (OfNat.ofNat.{0} Nat 0 (instOfNatNat 0))
+  (OfNat.ofNat.{0} Nat 1 (instOfNatNat 1))
+-/
+#guard_msgs (whitespace := lax) in --#
 #eval format <$> ordExpr
--- Ord.compare.{0} Nat revOrd
---   (OfNat.ofNat.{0} Nat 0 (instOfNatNat 0))
---   (OfNat.ofNat.{0} Nat 1 (instOfNatNat 1))
 
 /-!
 与 `mkAppM` 类似，`mkAppOptM` 也有一个加了撇号的变体 `Lean.Meta.mkAppOptM'`，它将第一个参数从 `Name` 改为 `Expr`。包含 `mkAppM` 的文件还包含了其他各种帮助函数，例如用于构造列表字面量或 `sorry` 的函数。
@@ -642,8 +688,11 @@ def doubleExpr₁ : Expr :=
   .lam `x (.const ``Nat []) (mkAppN (.const ``Nat.add []) #[.bvar 0, .bvar 0])
     BinderInfo.default
 
+set_option pp.fieldNotation false in
+
+/-- info: fun x => Nat.add x x -/
+#guard_msgs in --#
 #eval ppExpr doubleExpr₁
--- fun x => Nat.add x x
 
 /-!
 这种方法虽然有效，但直接使用 `bvar` 是非常不符合惯例的。Lean 使用所谓的**局部封闭（locally closed）**变量表示法。这意味着 Lean API 中除了最低层的函数外，其他函数都期望表达式不包含「松弛的 `bvar`」，其中松弛的意思是，如果它没有被同一个表达式中的某个绑定器绑定。（在 Lean 之外，这样的变量通常被称为「自由变量」。名称 `bvar` —— "bound variable"（绑定变量） —— 已经表明 `bvar` 永远不应是自由的。）
@@ -663,9 +712,12 @@ def doubleExpr₂ : MetaM Expr :=
     let body ← mkAppM ``Nat.add #[x, x]
     mkLambdaFVars #[x] body
 
+set_option pp.fieldNotation false in
+
+/-- info: fun x => Nat.add x x -/
+#guard_msgs in --#
 #eval show MetaM _ from do
   ppExpr (← doubleExpr₂)
--- fun x => Nat.add x x
 
 /-!
 这里有两个新函数。首先，`Lean.Meta.withLocalDecl` 的类型为：
@@ -710,15 +762,21 @@ def somePropExpr : MetaM Expr := do
 /-!
 下一行将 `someProp` 注册为我们刚刚构造的表达式的名称，使我们可以更轻松地操作它。其背后的机制将在详译章节中讨论。
 -/
+section --#
 
 elab "someProp" : term => somePropExpr
 
+set_option pp.fieldNotation false
+
+/-- info: fun f => ∀ (n : Nat), f n = f (Nat.succ n) : (Nat → Nat) → Prop -/
+#guard_msgs in --#
 #check someProp
--- fun f => ∀ (n : Nat), f n = f (Nat.succ n) : (Nat → Nat) → Prop
+
+/-- info: (fun f => ∀ (n : Nat), f n = f (Nat.succ n)) Nat.succ -/
+#guard_msgs in --#
 #reduce someProp Nat.succ
--- ∀ (n : Nat), Nat.succ n = Nat.succ (Nat.succ n)
 
-
+end --#
 /-!
 ### 解构表达式
 
@@ -745,22 +803,25 @@ forallTelescope (type : Expr) (k : Array Expr → Expr → MetaM α) : MetaM α
 -/
 
 def myApply (goal : MVarId) (e : Expr) : MetaM (List MVarId) := do
-  -- 检查目标是否尚未分配。
+  -- Check that the goal is not yet assigned.
   goal.checkNotAssigned `myApply
-  -- 在目标的局部上下文中操作。
+  -- Operate in the local context of the goal.
   goal.withContext do
-    -- 获取目标的目标类型。
+    -- Get the goal's target type.
     let target ← goal.getType
-    -- 获取给定表达式的类型。
+    -- Get the type of the given expression.
     let type ← inferType e
-    -- 如果 `type` 的形式为 `∀ (x₁ : T₁) ... (xₙ : Tₙ), U`，为 `xᵢ` 引入新的元变量，并获取结论 `U`。
-    -- （如果 `type` 没有这种形式，`args` 为空，`conclusion = type`。）
+    -- If `type` has the form `∀ (x₁ : T₁) ... (xₙ : Tₙ), U`, introduce new
+    -- metavariables for the `xᵢ` and obtain the conclusion `U`. (If `type` does
+    -- not have this form, `args` is empty and `conclusion = type`.)
     let (args, _, conclusion) ← forallMetaTelescopeReducing type
-    -- 如果结论与目标统一：
+    -- If the conclusion unifies with the target:
     if ← isDefEq target conclusion then
-      -- 将目标赋值为 `e x₁ ... xₙ`，其中 `xᵢ` 是 `args` 中的新元变量。
+      -- Assign the goal to `e x₁ ... xₙ`, where the `xᵢ` are the fresh
+      -- metavariables in `args`.
       goal.assign (mkAppN e args)
-      -- `isDefEq` 可能已经为 `args` 中的某些变量赋值。报告剩下的作为新的目标。
+      -- `isDefEq` may have assigned some of the `args`. Report the rest as new
+      -- goals.
       let newGoals ← args.filterMapM λ mvar => do
         let mvarId := mvar.mvarId!
         if ! (← mvarId.isAssigned) && ! (← mvarId.isDelayedAssigned) then
@@ -768,9 +829,9 @@ def myApply (goal : MVarId) (e : Expr) : MetaM (List MVarId) := do
         else
           return none
       return newGoals.toList
-    -- 如果结论与目标不统一，则抛出错误。
+    -- If the conclusion does not unify with the target, throw an error.
     else
-      throwTacticEx `myApply goal m!"{e} 无法应用于目标，目标类型为 {target}"
+      throwTacticEx `myApply goal m!"{e} is not applicable to goal with target {target}"
 
 /-!
 真正的 `apply` 进行了一些额外的前处理和后处理，但核心逻辑就是我们在这里展示的内容。要测试我们的策略，我们需要一点详译的相关内容，等到详译章节中讨论。
@@ -850,7 +911,11 @@ catch e =>
 
 1. [**元变量**] 创建一个类型为 `Nat` 的元变量，并为其赋值 `3`。
 请注意，更改元变量的类型，例如从 `Nat` 更改为 `String` 不会引发任何错误 - 这就是为什么我们必须确保 **「(a) `val` 必须具有 `mvarId` 的目标类型，并且 (b) `val` 必须仅包含来自 `mvarId` 局部语境的 `fvars`」**。
-2. [**元变量**] `instantiateMVars (Lean.mkAppN (Expr.const 'Nat.add []) #[mkNatLit 1, mkNatLit 2])` 会输出什么？
+2. [**元变量**] 下面的表达式会输出什么？
+
+    ```lean
+    instantiateMVars (Lean.mkAppN (Expr.const `Nat.add []) #[mkNatLit 1, mkNatLit 2])
+    ```
 3. [**元变量**] 填写以下代码中缺失的行。
 
     ```lean
@@ -939,12 +1004,12 @@ catch e =>
       let reducedExpr ← Meta.reduce constantExpr
       dbg_trace (← ppExpr reducedExpr) -- ...
     ```
-10. [**构建表达式**] 通过两种方式创建表达式 `fun x, 1 + x`：
+10. [**构建表达式**] 通过两种方式创建表达式 `fun x => Nat.add 1 x`：
   **a)** 以非惯用方式：使用松弛绑定变量；
   **b)** 以惯用方式。
   你可以在哪种方式中使用 `Lean.mkAppN`? 还有 `Lean.Meta.mkAppM`？
-11. [**构建表达式**] 创建表达式 `∀ (yellow: Nat), yellow`。
-12. [**构建表达式**] 通过两种方式创建表达式 `∀ (n : Nat), n = n + 1`：
+11. [**构建表达式**] 创建表达式 `∀ (yellow : Prop), yellow`。
+12. [**构建表达式**] 通过两种方式创建表达式 `∀ (n : Nat), n = Nat.add n 1`：
   **a)** 以非惯用方式：使用松弛绑定变量；
   **b)** 以惯用方式。
   哪种情形下可以使用 `Lean.mkApp3`？还有 `Lean.Meta.mkEq`？

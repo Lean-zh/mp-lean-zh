@@ -15,21 +15,22 @@ import Lean
 namespace Playground
 
 inductive Expr where
-  | bvar    : Nat → Expr                              -- 绑定变量 bound variables
-  | fvar    : FVarId → Expr                           -- 自由变量 free variables
-  | mvar    : MVarId → Expr                           -- 元变量 meta variables
+  | bvar    : Nat → Expr                              -- bound variables
+  | fvar    : FVarId → Expr                           -- free variables
+  | mvar    : MVarId → Expr                           -- meta variables
   | sort    : Level → Expr                            -- Sort
-  | const   : Name → List Level → Expr                -- 常量 constants
-  | app     : Expr → Expr → Expr                      -- 应用 application
-  | lam     : Name → Expr → Expr → BinderInfo → Expr  -- lambda抽象 lambda abstraction
-  | forallE : Name → Expr → Expr → BinderInfo → Expr  -- (依值) 箭头(dependent) arrow
-  | letE    : Name → Expr → Expr → Expr → Bool → Expr -- let 表达式
-  -- 没那么必要的构造器：
-  | lit     : Literal → Expr                          -- 字面量 literals
-  | mdata   : MData → Expr → Expr                     -- 元变量 metadata
-  | proj    : Name → Nat → Expr → Expr                -- 投影 projection
+  | const   : Name → List Level → Expr                -- constants
+  | app     : Expr → Expr → Expr                      -- application
+  | lam     : Name → Expr → Expr → BinderInfo → Expr  -- lambda abstraction
+  | forallE : Name → Expr → Expr → BinderInfo → Expr  -- (dependent) arrow
+  | letE    : Name → Expr → Expr → Expr → Bool → Expr -- let expressions
+  -- less essential constructors:
+  | lit     : Literal → Expr                          -- literals
+  | mdata   : MData → Expr → Expr                     -- metadata
+  | proj    : Name → Nat → Expr → Expr                -- projection
 
 end Playground
+
 /-!
 这些构造函数各自在做什么？
 
@@ -108,10 +109,16 @@ set_option pp.universes true in
 open Lean
 
 def z' := Expr.const `Nat.zero []
-#eval z' -- Lean.Expr.const `Nat.zero []
+
+/-- info: Lean.Expr.const `Nat.zero [] -/
+#guard_msgs in --#
+#eval z'
 
 def z := Expr.const ``Nat.zero []
-#eval z -- Lean.Expr.const `Nat.zero []
+
+/-- info: Lean.Expr.const `Nat.zero [] -/
+#guard_msgs in --#
+#eval z
 
 /-
 双反引号还可以解析给定的名称。下例演示了这种机制。第一个表达式 `z₁` 是不安全的：如果我们在 `Nat` 命名空间未开放的上下文中使用它，Lean 会抱怨环境中没有名为 `zero` 的常量。相比之下，第二个表达式 `z₂` 包含已有的名称 `Nat.zero`，不存在这个问题。
@@ -120,10 +127,16 @@ def z := Expr.const ``Nat.zero []
 open Nat
 
 def z₁ := Expr.const `zero []
-#eval z₁ -- Lean.Expr.const `zero []
+
+/-- info: Lean.Expr.const `zero [] -/
+#guard_msgs in --#
+#eval z₁
 
 def z₂ := Expr.const ``zero []
-#eval z₂ -- Lean.Expr.const `Nat.zero []
+
+/-- info: Lean.Expr.const `Nat.zero [] -/
+#guard_msgs in --#
+#eval z₂
 
 /-
 ### 函数应用
@@ -133,9 +146,11 @@ def z₂ := Expr.const ``zero []
 以下是两个示例。第一个只是将一个常量应用于另一个常量。第二个是递归定义，给出一个作为自然数函数的表达式。
 -/
 
-def one := Expr.app (.const ``Nat.succ []) z -- Expr.const可以省略为.const
+def one := Expr.app (.const ``Nat.succ []) z
+
+/-- info: Lean.Expr.app (Lean.Expr.const `Nat.succ []) (Lean.Expr.const `Nat.zero []) -/
+#guard_msgs in --#
 #eval one
--- Lean.Expr.app (Lean.Expr.const `Nat.succ []) (Lean.Expr.const `Nat.zero [])
 
 def natExpr: Nat → Expr
 | 0     => z
@@ -159,9 +174,11 @@ def sumExpr : Nat → Nat → Expr
 def constZero : Expr :=
   .lam `x (.const ``Nat []) (.const ``Nat.zero []) BinderInfo.default
 
+/--
+info: Lean.Expr.lam `x (Lean.Expr.const `Nat []) (Lean.Expr.const `Nat.zero []) (Lean.BinderInfo.default)
+-/
+#guard_msgs in --#
 #eval constZero
--- Lean.Expr.lam `x (Lean.Expr.const `Nat []) (Lean.Expr.const `Nat.zero [])
---   (Lean.BinderInfo.default)
 
 /-!
 下面是更复杂的例子，还涉及到宇宙级别，这里是表示 `List.map (λ x => Nat.add x 1) []` 的 `Expr`（分成几个定义以使其更具可读性）：
@@ -175,6 +192,7 @@ def addOne : Expr :=
     BinderInfo.default
 
 def mapAddOneNil : Expr :=
+  let levelZero := Lean.Level.zero
   mkAppN (.const ``List.map [levelZero, levelZero])
     #[nat, nat, addOne, .app (.const ``List.nil [levelZero]) nat]
 
@@ -184,16 +202,23 @@ def mapAddOneNil : Expr :=
 
 elab "mapAddOneNil" : term => return mapAddOneNil
 
+/-- info: List.map (fun x => x.add 1) [] : List Nat -/
+#guard_msgs in --#
 #check mapAddOneNil
--- List.map (fun x => Nat.add x 1) [] : List Nat
 
 set_option pp.universes true in
 set_option pp.explicit true in
-#check mapAddOneNil
--- @List.map.{0, 0} Nat Nat (fun x => x.add 1) (@List.nil.{0} Nat) : List.{0} Nat
 
+/--
+info: @List.map.{0, 0} Nat Nat (fun x => x.add (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))))
+  (@List.nil.{0} Nat) : List.{0} Nat
+-/
+#guard_msgs in --#
+#check mapAddOneNil
+
+/-- info: [] -/
+#guard_msgs in --#
 #reduce mapAddOneNil
--- []
 
 /-
 在下一章中，我们将探索 `MetaM` 单子，它具有更方便地构建和销毁更大的表达式和其它一些功能。
