@@ -38,13 +38,13 @@ jobs:
 
     - name: Build Some LaTeX
       run: |
-        pandoc --to latex md/cover.md $(grep -o '\(\/.*\.md\)' md/SUMMARY.md | sed 's/^/md/') --toc --template ./eisvogel.latex --top-level-division=chapter -V documentclass=book -V classoption=oneside --no-highlight |
+        printf '%s\n' '\usepackage[UTF8,scheme=plain,fontset=fandol]{ctex}' > chinese.tex
+        pandoc --include-in-header=chinese.tex --to latex md/cover.md $(grep -o '\(\/.*\.md\)' md/SUMMARY.md | sed 's/^/md/') --toc --template ./eisvogel.latex --top-level-division=chapter -V documentclass=book -V classoption=oneside --no-highlight |
           sed -e 's/\\begin{verbatim}/\\begin{minted}{Lean}/' -e 's/{verbatim}/{minted}/' -e's/% Listings/\\usepackage{minted}\n\\newmintinline[lean]{pygments\/lean4.py:Lean4Lexer -x}{bgcolor=white}\n\\newminted[leancode]{pygments\/lean4.py:Lean4Lexer -x}{fontsize=\\footnotesize}\n\\setminted{fontsize=\\footnotesize, breaklines}\n/' >out.tex
 
     - name: Build a PDF
       # Running twice appears to be necessary to not get a blank TOC?!
       run: |
-        sed -i '/^\\begin{document}/i \\usepackage[UTF8,scheme=plain,fontset=fandol]{ctex}' out.tex
         xelatex -halt-on-error -shell-escape out.tex
         xelatex -halt-on-error -shell-escape out.tex
 
