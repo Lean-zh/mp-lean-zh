@@ -7,7 +7,6 @@ on:
       - master
   workflow_dispatch:
 
-# Avoid concurrent updates to the moving "latest" release tag.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -15,7 +14,7 @@ concurrency:
 jobs:
   book:
     permissions:
-      contents: write
+      contents: read
     # Ubuntu 26.04 bundles latexminted 0.6.0, which is incompatible with Python 3.14.
     runs-on: ubuntu-24.04
     steps:
@@ -31,7 +30,7 @@ jobs:
       run: lake run mdbuild
 
     - name: Install Dependencies
-      run: sudo apt update && sudo apt install -y pandoc texlive-latex-base texlive-latex-extra texlive-latex-recommended texlive-luatex fonts-dejavu python3-pygments
+      run: sudo apt update && sudo apt install -y pandoc texlive-latex-base texlive-latex-extra texlive-latex-recommended texlive-xetex texlive-lang-chinese fonts-dejavu python3-pygments
 
     - name: Download the Book Template
       run: |
@@ -44,25 +43,17 @@ jobs:
 
     - name: Build a PDF
       # Running twice appears to be necessary to not get a blank TOC?!
-      run: lualatex -shell-escape out.tex && lualatex -shell-escape out.tex
+      run: |
+        sed -i '/^\\begin{document}/i \\usepackage[UTF8,scheme=plain,fontset=fandol]{ctex}' out.tex
+        xelatex -halt-on-error -shell-escape out.tex
+        xelatex -halt-on-error -shell-escape out.tex
 
     - name: Rename
       # Minted doesn't like filenames with spaces in them unfortunately, so we mv.
       run: mv out.tex 'Metaprogramming in Lean 4.tex' && mv out.pdf 'Metaprogramming in Lean 4.pdf'
 
     - name: Upload PDF to artifact storage
-      if: github.ref != 'refs/heads/master'
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
       with:
         name: "Metaprogramming in Lean 4"
         path: "Metaprogramming in Lean 4.pdf"
-
-    - uses: "marvinpinto/action-automatic-releases@d68defdd11f9dcc7f52f35c1b7c236ee7513bcc1" # latest
-      if: github.ref == 'refs/heads/master'
-      with:
-        repo_token: "${{ secrets.GITHUB_TOKEN }}"
-        automatic_release_tag: "latest"
-        title: "Metaprogramming in Lean 4"
-        files: |
-          Metaprogramming in Lean 4.tex
-          Metaprogramming in Lean 4.pdf
